@@ -8,11 +8,11 @@ import {
   Field,
   IconButton,
   Input,
-  Modal,
   PageBody,
   PageHeader,
   SearchInput,
   Sheet,
+  Skeleton,
   Tabs,
   Textarea,
   Toggle,
@@ -21,28 +21,30 @@ import {
 import { CustomerPreview } from '../../components/CustomerPreview'
 import { Select } from '../../components/Select'
 import { useApp } from '../../context/AppContext'
-import { addOns as defaultAddOns, categories as defaultCategories } from '../../data/mock'
+import { useCategories, useDeleteMeal, useMeals, useSaveMeal, useToggleMeal } from '../../api/menu'
+import type { AddOn } from '../../api/menu'
+import { addOns as defaultAddOns } from '../../data/mock'
 import type { Meal } from '../../data/mock'
 import { cx, naira } from '../../lib/format'
-import { listCard, withViewTransition } from '../../lib/viewTransition'
-
-const shortCat = (c: string) => c.replace('Swallow & Native Soups', 'Swallow & Native')
+import { listCard } from '../../lib/viewTransition'
 
 interface FormState {
   id?: string
   name: string
-  category: string
+  categoryId: string
   description: string
   price: string
   discountPrice: string
   prepTime: string
+  /** Address shown in the form; `file` is set when a new photo was picked. */
   image?: string
-  addOns: { name: string; price: number; on: boolean }[]
+  file?: File
+  addOns: AddOn[]
 }
 
-const emptyForm = (category: string): FormState => ({
+const emptyForm = (categoryId = ''): FormState => ({
   name: '',
-  category,
+  categoryId,
   description: '',
   price: '',
   discountPrice: '',
@@ -51,32 +53,28 @@ const emptyForm = (category: string): FormState => ({
 })
 
 export default function Menu() {
-  const { meals, toggleMeal, addMeal, updateMeal, deleteMeal, notify } = useApp()
+  const { notify } = useApp()
+  const { data: meals = [], isPending, error, refetch } = useMeals()
+  const { data: cats = [], isSuccess: catsLoaded } = useCategories()
+  const saveMeal = useSaveMeal()
+  const toggleMeal = useToggleMeal()
+  const deleteMeal = useDeleteMeal()
   const [params, setParams] = useSearchParams()
-  const [cats, setCats] = useState(defaultCategories)
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [formOpen, setFormOpen] = useState(params.get('add') === '1')
-  const [form, setForm] = useState<FormState>(emptyForm(defaultCategories[0]))
-  const [formSnapshot, setFormSnapshot] = useState(() => JSON.stringify(emptyForm(defaultCategories[0])))
+  const [form, setForm] = useState<FormState>(emptyForm())
+  const [formSnapshot, setFormSnapshot] = useState(() => JSON.stringify(emptyForm()))
   const [discardOpen, setDiscardOpen] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [newCatOpen, setNewCatOpen] = useState(false)
-  const [newCat, setNewCat] = useState('')
-  const [newCatError, setNewCatError] = useState('')
   const [previewOpen, setPreviewOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<Meal | null>(null)
   const [addOnDraft, setAddOnDraft] = useState<{ name: string; price: string } | null>(null)
   const imgRef = useRef<HTMLInputElement>(null)
   const deleteTarget = useLatchedValue(confirmDelete)
 
-  // design shows catalogue-wide counts; add live additions on top of them
-  const baseCounts: Record<string, number> = { 'Rice & Pastas': 10, 'Swallow & Native Soups': 8, 'Grills & Suya': 6, 'Sides & Beverages': 10 }
-  const countFor = (c: string) => (baseCounts[c] ?? 0) + meals.filter((m) => m.category === c && !m.id.startsWith('m')).length
-  const total = cats.reduce((s, c) => s + countFor(c), 0)
-
   const q = query.trim().toLowerCase()
-  const visible = (filter === 'all' ? meals : meals.filter((m) => m.category === filter)).filter(
+  const visible = (filter === 'all' ? meals : meals.filter((m) => m.categoryId === filter)).filter(
     (m) => !q || `${m.name} ${m.description}`.toLowerCase().includes(q),
   )
 
@@ -92,23 +90,23 @@ export default function Menu() {
     setFormOpen(true)
   }
 
-  const openAdd = () => startForm(emptyForm(filter === 'all' ? cats[0] : filter))
+  const openAdd = () => startForm(emptyForm(filter === 'all' ? '' : filter))
 
   const openEdit = (m: Meal) =>
     startForm({
       id: m.id,
       name: m.name,
-      category: m.category,
+      categoryId: m.categoryId,
       description: m.description,
       price: String(m.price),
       discountPrice: m.discountPrice ? String(m.discountPrice) : '',
-      prepTime: m.prepTime.replace(/\D.*$/, ''),
+      prepTime: String(m.prepMins || ''),
       image: m.image,
-      addOns: defaultAddOns.map((a) => ({ ...a, on: false })),
+      addOns: [...m.addOns, ...defaultAddOns.filter((a) => !m.addOns.some((x) => x.name === a.name)).map((a) => ({ ...a, on: false }))],
     })
 
   const closeForm = () => {
-    setForm(emptyForm(cats[0]))
+    setForm(emptyForm())
     setErrors({})
     setFormOpen(false)
   }
@@ -121,6 +119,7 @@ export default function Menu() {
   const save = () => {
     const errs: Record<string, string> = {}
     if (!form.image) errs.image = 'Add a meal photo'
+    if (!form.categoryId) errs.category = 'Pick a category'
     if (form.name.trim().length < 3) errs.name = 'Enter the meal name'
     if (form.description.trim().length < 10) errs.description = 'Describe the meal (at least 10 characters)'
     const price = Number(form.price)
@@ -129,31 +128,31 @@ export default function Menu() {
     if (disc !== undefined && (disc <= 0 || disc >= price)) errs.discountPrice = 'Must be lower than base price'
     if (!Number(form.prepTime)) errs.prepTime = 'Enter prep time'
     setErrors(errs)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length || saveMeal.isPending) return
 
-    const addOnText = form.addOns.filter((a) => a.on).length
-    const meal: Meal = {
-      id: form.id ?? 'n' + Date.now(),
-      name: form.name.trim(),
-      category: form.category,
-      description: form.description.trim(),
-      price,
-      discountPrice: disc,
-      prepTime: `${form.prepTime} mins`,
-      options: addOnText ? `${addOnText} Add-on${addOnText > 1 ? 's' : ''}` : 'No add-ons',
-      soldThisWeek: form.id ? meals.find((m) => m.id === form.id)?.soldThisWeek ?? 0 : 0,
-      available: form.id ? meals.find((m) => m.id === form.id)?.available ?? true : true,
-      image: form.image!,
-    }
-    if (form.id) {
-      updateMeal(meal)
-      notify(`${meal.name} updated`)
-    } else {
-      addMeal(meal)
-      notify(`${meal.name} published to your menu`)
-    }
-    setForm(emptyForm(cats[0]))
-    setFormOpen(false)
+    const name = form.name.trim()
+    saveMeal.mutate(
+      {
+        saved: meals.find((m) => m.id === form.id),
+        input: {
+          name,
+          description: form.description.trim(),
+          price,
+          discountPrice: disc,
+          prepTime: Number(form.prepTime),
+          categoryId: form.categoryId,
+          image: form.file,
+          active: meals.find((m) => m.id === form.id)?.available ?? true,
+          addOns: form.addOns,
+        },
+      },
+      {
+        onSuccess: () => {
+          notify(form.id ? `${name} updated` : `${name} published to your menu`)
+          closeForm()
+        },
+      },
+    )
   }
 
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }))
@@ -184,25 +183,40 @@ export default function Menu() {
               label="Category"
               value={filter}
               onChange={setFilter}
-              tabs={[{ id: 'all', label: 'All', count: total }, ...cats.map((c) => ({ id: c, label: shortCat(c), count: countFor(c) }))]}
+              tabs={[{ id: 'all', label: 'All', count: meals.length }, ...cats.map((c) => ({ id: c.id, label: c.name, count: meals.filter((m) => m.categoryId === c.id).length }))]}
             />
-            <Button variant="ghost" size="sm" icon={<Plus size={14} />} onClick={() => setNewCatOpen(true)} className="text-muted hover:text-ink">
-              Category
-            </Button>
           </div>
           <SearchInput value={query} onChange={setQuery} placeholder="Search dishes" shortcut className="lg:w-64" />
         </div>
 
-        {visible.length > 0 ? (
+        {isPending ? (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading menu">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-80 rounded-xl" />
+            ))}
+          </div>
+        ) : error && meals.length === 0 ? (
+          <EmptyState
+            icon={<UtensilsCrossed size={18} />}
+            title="Your menu couldn't load"
+            description={error.message}
+            action={
+              <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        ) : visible.length > 0 ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {visible.map((m) => (
               <MealCard
                 key={m.id}
                 meal={m}
-                onToggle={() => {
-                  toggleMeal(m.id)
-                  notify(m.available ? `${m.name} hidden from customers` : `${m.name} is back on the menu`, m.available ? 'info' : 'ok')
-                }}
+                onToggle={() =>
+                  toggleMeal.mutate(m, {
+                    onSuccess: () => notify(m.available ? `${m.name} hidden from customers` : `${m.name} is back on the menu`, m.available ? 'info' : 'ok'),
+                  })
+                }
                 onEdit={() => openEdit(m)}
                 onDelete={() => setConfirmDelete(m)}
               />
@@ -222,7 +236,7 @@ export default function Menu() {
         ) : (
           <EmptyState
             icon={<UtensilsCrossed size={18} />}
-            title="No items in this category yet"
+            title={filter === 'all' ? 'Your menu is empty' : 'No items in this category yet'}
             description="Add your first dish so customers can start ordering it."
             action={
               <Button size="sm" icon={<Plus size={14} />} onClick={openAdd}>
@@ -248,7 +262,7 @@ export default function Menu() {
             <Button variant="secondary" onClick={requestClose}>
               Cancel
             </Button>
-            <Button onClick={save}>{form.id ? 'Save changes' : 'Publish item'}</Button>
+            <Button loading={saveMeal.isPending} onClick={save}>{form.id ? 'Save changes' : 'Publish item'}</Button>
           </>
         }
       >
@@ -260,11 +274,12 @@ export default function Menu() {
             <input
               ref={imgRef}
               type="file"
-              accept="image/png,image/jpeg"
+              accept="image/png,image/jpeg,image/webp"
               hidden
               onChange={(e) => {
                 const f = e.target.files?.[0]
-                if (f) set({ image: URL.createObjectURL(f) })
+                if (f && f.size > 5 * 1024 * 1024) notify('The photo must be 5MB or smaller', 'bad')
+                else if (f) set({ image: URL.createObjectURL(f), file: f })
               }}
             />
             <button
@@ -289,7 +304,7 @@ export default function Menu() {
                     <ImagePlus size={18} />
                   </span>
                   <span className="mt-3 text-[13px] font-medium">Upload a photo</span>
-                  <span className="text-xs text-muted">JPG or PNG · 800×600 recommended</span>
+                  <span className="text-xs text-muted">JPG, PNG or WebP, max 5MB</span>
                 </>
               )}
             </button>
@@ -298,30 +313,19 @@ export default function Menu() {
                 {errors.image}
               </p>
             )}
-            {!form.image && (
-              <div className="mt-3 flex items-center gap-2">
-                <span className="text-xs text-muted">Or use a sample:</span>
-                {['/images/meal1.jpg', '/images/meal2.jpg', '/images/meal3.jpg'].map((src, i) => (
-                  <button
-                    key={src}
-                    type="button"
-                    onClick={() => set({ image: src })}
-                    aria-label={`Use sample photo ${i + 1}`}
-                    className="relative overflow-hidden rounded-md transition-transform hover:scale-105"
-                  >
-                    <img src={src} alt="" className="h-9 w-12 object-cover" />
-                    <span className="absolute inset-0 rounded-md outline-1 -outline-offset-1 outline-black/10" />
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           <Field label="Name" required error={errors.name}>
             <Input placeholder="e.g. Asun Fried Rice with Grilled Turkey" value={form.name} invalid={!!errors.name} onChange={(e) => set({ name: e.target.value })} />
           </Field>
-          <Field label="Category" required>
-            <Select value={form.category} onChange={(category) => set({ category })} options={cats} />
+          <Field label="Category" required error={errors.category} hint={catsLoaded && cats.length === 0 ? 'OYO Food has not added any categories yet, so items can\'t be saved for now.' : undefined}>
+            <Select
+              value={form.categoryId}
+              placeholder="Select category"
+              invalid={!!errors.category}
+              onChange={(categoryId) => set({ categoryId })}
+              options={cats.map((c) => ({ value: c.id, label: c.name }))}
+            />
           </Field>
           <Field label="Description" required error={errors.description} hint="Ingredients, cooking style and portion size.">
             <Textarea
@@ -444,64 +448,13 @@ export default function Menu() {
         cancelLabel="Keep editing"
       />
 
-      <Modal
-        open={newCatOpen}
-        onClose={() => {
-          setNewCatOpen(false)
-          setNewCatError('')
-        }}
-        size="sm"
-        title="New category"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setNewCatOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" form="new-category" disabled={!newCat.trim()}>
-              Create category
-            </Button>
-          </>
-        }
-      >
-        <form
-          id="new-category"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const name = newCat.trim()
-            if (!name) return
-            if (cats.includes(name)) {
-              setNewCatError('A category with this name already exists')
-              return
-            }
-            setCats((c) => [...c, name])
-            setNewCat('')
-            setNewCatError('')
-            setNewCatOpen(false)
-            notify(`Category "${name}" created`)
-          }}
-        >
-          <Field label="Name" error={newCatError}>
-            <Input
-              autoFocus
-              placeholder="e.g. Breakfast Specials"
-              value={newCat}
-              invalid={!!newCatError}
-              onChange={(e) => {
-                setNewCat(e.target.value)
-                setNewCatError('')
-              }}
-            />
-          </Field>
-        </form>
-      </Modal>
-
       <ConfirmDialog
         open={!!confirmDelete}
         onClose={() => setConfirmDelete(null)}
         onConfirm={() => {
           if (confirmDelete) {
-            withViewTransition(() => deleteMeal(confirmDelete.id))
-            notify(`${confirmDelete.name} deleted`, 'bad')
+            const { id, name } = confirmDelete
+            deleteMeal.mutate(id, { onSuccess: () => notify(`${name} deleted`, 'bad') })
           }
           setConfirmDelete(null)
         }}
@@ -517,7 +470,7 @@ export default function Menu() {
         icon={<Trash2 size={16} />}
       />
 
-      <CustomerPreview open={previewOpen} meals={meals} categories={cats} onClose={() => setPreviewOpen(false)} />
+      <CustomerPreview open={previewOpen} meals={meals} categories={cats.map((c) => c.name)} onClose={() => setPreviewOpen(false)} />
     </>
   )
 }
@@ -536,7 +489,7 @@ function MealCard({ meal: m, onToggle, onEdit, onDelete }: { meal: Meal; onToggl
           {m.available ? 'Available' : 'Hidden'}
         </span>
         <span className="absolute right-3 top-3 inline-flex h-6 items-center rounded-full bg-black/60 px-2 text-xs font-medium text-white backdrop-blur-sm">
-          {shortCat(m.category)}
+          {m.category}
         </span>
       </div>
       <div className="flex-1 p-4">
@@ -555,19 +508,12 @@ function MealCard({ meal: m, onToggle, onEdit, onDelete }: { meal: Meal; onToggl
         </div>
         <p className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-muted">{m.description}</p>
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-          {m.lowStock && !m.available ? (
-            <span className="flex items-center gap-1.5 font-medium text-bad-fg">
-              <TriangleAlert size={14} /> Low beef inventory
+          {m.prepTime && (
+            <span className="flex items-center gap-1">
+              <Clock size={14} /> {m.prepTime}
             </span>
-          ) : (
-            <>
-              <span className="flex items-center gap-1">
-                <Clock size={14} /> {m.prepTime}
-              </span>
-              <span>{m.options}</span>
-              <span className="ml-auto font-medium text-gray-700">{m.soldThisWeek > 0 ? `${m.soldThisWeek} sold this week` : 'New'}</span>
-            </>
           )}
+          <span>{m.options}</span>
         </div>
       </div>
       <div className="flex items-center justify-between border-t border-line px-4 py-2.5">

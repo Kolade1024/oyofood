@@ -7,23 +7,21 @@ import {
   CircleCheck,
   CircleX,
   Inbox,
-  KeyRound,
-  MessageSquareText,
   Phone,
   Printer,
   SearchX,
-  Store,
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { Button, Card, ConfirmDialog, EmptyState, IconButton, Meter, PageBody, PageHeader, SearchInput, Sheet, Tabs, useLatchedValue } from '../../components/ui'
+import { Button, Card, ConfirmDialog, EmptyState, IconButton, Meter, PageBody, PageHeader, SearchInput, Sheet, Skeleton, Tabs, useLatchedValue } from '../../components/ui'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
 import { useApp } from '../../context/AppContext'
-import { COMMISSION, PACKAGING_FEE, orderTotal } from '../../data/mock'
+import { useOrderAction, useOrders } from '../../api/orders'
+import type { OrderAction } from '../../api/orders'
 import type { Order, OrderStatus } from '../../data/mock'
 import { cx, naira } from '../../lib/format'
 import { useMediaQuery } from '../../lib/useMediaQuery'
-import { listCard, withViewTransition } from '../../lib/viewTransition'
+import { listCard } from '../../lib/viewTransition'
 
 const tabDefs: { id: OrderStatus; label: string }[] = [
   { id: 'incoming', label: 'New' },
@@ -34,19 +32,19 @@ const tabDefs: { id: OrderStatus; label: string }[] = [
 ]
 
 const emptyCopy: Record<OrderStatus, { title: string; description: string }> = {
-  incoming: { title: 'No new orders', description: 'New orders appear here instantly. Keep your store open to receive them.' },
+  incoming: { title: 'No new orders', description: 'New orders appear here within seconds. Keep your store open to receive them.' },
   prep: { title: 'Nothing in the kitchen', description: 'Accepted orders show up here with their cook timer.' },
-  ready: { title: 'No orders waiting for pickup', description: 'Orders marked ready wait here until the rider or customer collects them.' },
-  completed: { title: 'No completed orders yet', description: 'Handed-over orders are listed here for the rest of the day.' },
+  ready: { title: 'No orders waiting for pickup', description: 'Orders marked ready wait here until the rider collects them.' },
+  completed: { title: 'No completed orders yet', description: 'Orders move here once the rider collects them.' },
   cancelled: { title: 'No cancelled orders', description: 'Rejected or cancelled orders will appear here.' },
 }
 
-/** Demo handover PIN: the numeric part of the order id. */
-const pinFor = (o: Order) => o.id.replace(/\D/g, '').slice(-4)
-
 export default function Orders() {
   const [params, setParams] = useSearchParams()
-  const { orders, setOrderStatus, notify } = useApp()
+  const { notify } = useApp()
+  const { orders, isPending, error, refetch } = useOrders()
+  const action = useOrderAction()
+  const busy = (o: Order) => action.isPending && action.variables.order.uuid === o.uuid
   const [tab, setTab] = useState<OrderStatus>((params.get('tab') as OrderStatus) || 'incoming')
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -59,8 +57,6 @@ export default function Orders() {
   const counts = useMemo(() => {
     const c = { incoming: 0, prep: 0, ready: 0, completed: 0, cancelled: 0 } as Record<OrderStatus, number>
     orders.forEach((o) => c[o.status]++)
-    // keep historical totals from the design for completed orders
-    c.completed += 62
     return c
   }, [orders])
 
@@ -76,29 +72,19 @@ export default function Orders() {
     setParams(tab === 'incoming' ? {} : { tab }, { replace: true })
   }, [tab, setParams])
 
-  /* ---- order actions (unchanged business logic) ---- */
-  // Status changes run in a view transition: the card leaves, the rest slide up.
-  const accept = (o: Order, mins = 20) => {
-    withViewTransition(() => setOrderStatus(o.id, 'prep', { prepMins: mins, prepLeft: mins }))
-    notify(`#${o.id} accepted and sent to the kitchen (${mins}m)`)
-    setSheetOpen(false)
-  }
-  const reject = (o: Order) => {
-    withViewTransition(() => setOrderStatus(o.id, 'cancelled', { paid: 'Rejected by vendor' }))
-    notify(`#${o.id} rejected`, 'bad')
-    setSheetOpen(false)
-  }
-  const markReady = (o: Order) => {
-    withViewTransition(() =>
-      setOrderStatus(o.id, 'ready', { rider: o.method === 'Delivery' ? { name: 'Kayode A.', phone: '08055443322' } : undefined }),
+  const run = (order: Order, kind: OrderAction, done: string, mins?: number) =>
+    action.mutate(
+      { order, action: kind, mins },
+      {
+        onSuccess: () => {
+          notify(`#${order.id} ${done}`, kind === 'reject' ? 'bad' : 'ok')
+          setSheetOpen(false)
+        },
+      },
     )
-    notify(`#${o.id} is ready for pickup`)
-    setSheetOpen(false)
-  }
-  const handover = (o: Order) => {
-    withViewTransition(() => setOrderStatus(o.id, 'completed'))
-    notify(`#${o.id} handed over`)
-  }
+  const accept = (o: Order, mins = 20) => run(o, 'accept', `accepted and sent to the kitchen (${mins}m)`, mins)
+  const reject = (o: Order) => run(o, 'reject', 'rejected')
+  const markReady = (o: Order) => run(o, 'ready', 'is ready for pickup')
 
   return (
     <>
@@ -123,7 +109,7 @@ export default function Orders() {
 
       <PageBody className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <SearchInput value={query} onChange={setQuery} placeholder="Search by order, customer or dish" shortcut className="sm:w-80" />
+          <SearchInput value={query} onChange={setQuery} placeholder="Search by order, customer or dish" shortcut autoFocus={params.has('search')} className="sm:w-80" />
           <p className="text-[13px] text-muted" aria-live="polite">
             {list.length} {list.length === 1 ? 'order' : 'orders'}
             {query && ' found'}
@@ -135,6 +121,7 @@ export default function Orders() {
             {list.map((o) => (
               <OrderCard
                 key={o.id}
+                busy={busy(o)}
                 order={o}
                 active={selected?.id === o.id}
                 onSelect={() => {
@@ -144,11 +131,23 @@ export default function Orders() {
                 onAccept={() => accept(o)}
                 onReject={() => setRejecting(o)}
                 onReady={() => markReady(o)}
-                onHandover={() => handover(o)}
               />
             ))}
+            {isPending && [0, 1, 2].map((i) => <Skeleton key={i} className="h-36 rounded-xl" />)}
             {list.length === 0 &&
-              (query ? (
+              !isPending &&
+              (error ? (
+                <EmptyState
+                  icon={<Inbox size={18} />}
+                  title="Orders couldn't load"
+                  description={error.message}
+                  action={
+                    <Button variant="secondary" size="sm" onClick={() => void refetch()}>
+                      Try again
+                    </Button>
+                  }
+                />
+              ) : query ? (
                 <EmptyState
                   icon={<SearchX size={18} />}
                   title={`No orders match “${query}”`}
@@ -167,7 +166,7 @@ export default function Orders() {
           {desktop && (
             <Card className="sticky top-[9.5rem] max-h-[calc(100dvh-11rem)] overflow-y-auto overscroll-contain">
               {selected ? (
-                <OrderDetail key={selected.id} order={selected} onAccept={(m) => accept(selected, m)} onReject={() => setRejecting(selected)} onReady={() => markReady(selected)} />
+                <OrderDetail key={selected.id} busy={busy(selected)} order={selected} onAccept={(m) => accept(selected, m)} onReject={() => setRejecting(selected)} onReady={() => markReady(selected)} />
               ) : (
                 <div className="flex min-h-80 flex-col items-center justify-center p-10 text-center">
                   <p className="text-sm font-medium">No order selected</p>
@@ -185,6 +184,7 @@ export default function Orders() {
             <OrderDetail
               key={sheetOrder.id}
               compact
+              busy={busy(sheetOrder)}
               order={sheetOrder}
               onAccept={(m) => accept(sheetOrder, m)}
               onReject={() => setRejecting(sheetOrder)}
@@ -213,37 +213,24 @@ export default function Orders() {
 
 function OrderCard({
   order: o,
+  busy,
   active,
   onSelect,
   onAccept,
   onReject,
   onReady,
-  onHandover,
 }: {
   order: Order
+  busy: boolean
   active: boolean
   onSelect: () => void
   onAccept: () => void
   onReject: () => void
   onReady: () => void
-  onHandover: () => void
 }) {
-  const [pin, setPin] = useState('')
-  const [pinError, setPinError] = useState(false)
-  const [shakeKey, setShakeKey] = useState(0)
   const expanded = active && o.status === 'incoming'
 
-  const verify = () => {
-    if (pin.length !== 4) return
-    if (pin === pinFor(o)) onHandover()
-    else {
-      setPinError(true)
-      setShakeKey((k) => k + 1)
-    }
-  }
-
-  const secondary =
-    o.rider && o.status === 'ready' ? `Rider ${o.rider.name} · ${o.rider.phone}` : o.status === 'incoming' && active ? o.phone : o.address.split(',')[0]
+  const secondary = o.status === 'incoming' && active && o.phone ? o.phone : o.address.split(',')[0]
 
   return (
     <article
@@ -273,7 +260,7 @@ function OrderCard({
             </p>
           </div>
           <span className="flex shrink-0 items-center gap-1">
-            <span className="text-[15px] font-semibold tabular-nums">{naira(orderTotal(o))}</span>
+            <span className="text-[15px] font-semibold tabular-nums">{naira(o.total)}</span>
             <ChevronRight size={16} className="text-subtle lg:hidden" />
           </span>
         </div>
@@ -289,100 +276,56 @@ function OrderCard({
           ))}
         </ul>
 
-        {expanded && o.note && (
-          <p className="mt-3 flex gap-2 rounded-lg bg-brand-50 px-3 py-2.5 text-[13px] text-gray-800">
-            <MessageSquareText size={16} className="mt-0.5 shrink-0 text-brand-fg" />“{o.note}”
-          </p>
-        )}
-
         {o.status === 'incoming' && !expanded && (
-          <span className="mt-3 flex items-center justify-between border-t border-line pt-3 text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-ok-fg">
-              <CircleCheck size={14} /> {o.paid}
-            </span>
-            <span className="font-medium text-ink">Review order</span>
-          </span>
+          <span className="mt-3 block border-t border-line pt-3 text-right text-xs font-medium text-ink">Review order</span>
         )}
       </div>
 
       {expanded && (
         <div className="grid grid-cols-2 gap-2 px-4 pb-4">
-          <Button variant="dangerSoft" onClick={onReject}>
+          <Button variant="dangerSoft" disabled={busy} onClick={onReject}>
             Reject
           </Button>
-          <Button onClick={onAccept}>Accept</Button>
+          <Button loading={busy} onClick={onAccept}>
+            Accept
+          </Button>
         </div>
       )}
 
       {o.status === 'prep' && (
         <div className="flex items-center gap-3 border-t border-line px-4 py-3">
-          <Meter value={100 - ((o.prepLeft ?? 0) / (o.prepMins ?? 1)) * 100} tone="ink" label={`Cooking progress for #${o.id}`} className="flex-1" />
-          <Button variant="success" size="sm" icon={<Check size={14} />} onClick={onReady}>
+          {o.prepMins ? (
+            <Meter value={100 - ((o.prepLeft ?? 0) / o.prepMins) * 100} tone="ink" label={`Cooking progress for #${o.id}`} className="flex-1" />
+          ) : (
+            <span className="flex-1" />
+          )}
+          <Button variant="success" size="sm" loading={busy} icon={<Check size={14} />} onClick={onReady}>
             Mark ready
           </Button>
         </div>
       )}
 
-      {o.status === 'ready' && (
-        <form
-          className="border-t border-line px-4 py-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            verify()
-          }}
-        >
-          <label htmlFor={`pin-${o.id}`} className="flex items-center gap-1.5 text-xs font-medium text-muted">
-            <KeyRound size={14} /> Handover PIN from rider or customer
-          </label>
-          <div className="mt-2 flex items-center gap-2">
-            <input
-              key={shakeKey}
-              id={`pin-${o.id}`}
-              value={pin}
-              onChange={(e) => {
-                setPin(e.target.value.replace(/\D/g, '').slice(0, 4))
-                setPinError(false)
-              }}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="••••"
-              aria-invalid={pinError || undefined}
-              aria-describedby={`pin-msg-${o.id}`}
-              className={cx(
-                'h-10 w-28 rounded-lg border bg-white text-center font-mono text-base tracking-[0.4em] outline-none transition-[border-color,box-shadow] focus:ring-4',
-                pinError ? 'animate-shake border-bad-fg focus:ring-bad/15' : 'border-field focus:border-ink focus:ring-brand/15',
-              )}
-            />
-            <Button type="submit" className="flex-1" disabled={pin.length !== 4}>
-              Confirm handover
-            </Button>
-          </div>
-          <p id={`pin-msg-${o.id}`} role={pinError ? 'alert' : undefined} className={cx('mt-1.5 text-xs', pinError ? 'font-medium text-bad-fg' : 'text-muted')}>
-            {pinError ? 'Incorrect PIN. Ask them to read it again.' : `Demo PIN: ${pinFor(o)}`}
-          </p>
-        </form>
-      )}
+      {o.status === 'ready' && <p className="border-t border-line px-4 py-3 text-[13px] text-muted">Waiting for the rider to collect</p>}
     </article>
   )
 }
 
 function OrderDetail({
   order: o,
+  busy,
   compact,
   onAccept,
   onReject,
   onReady,
 }: {
   order: Order
+  busy: boolean
   compact?: boolean
   onAccept: (mins: number) => void
   onReject: () => void
   onReady: () => void
 }) {
   const [mins, setMins] = useState(20)
-  const subtotal = orderTotal(o)
-  const commission = Math.round(subtotal * COMMISSION)
-  const payout = subtotal - commission + PACKAGING_FEE
   const label = 'text-xs font-medium text-muted'
 
   return (
@@ -393,21 +336,22 @@ function OrderDetail({
           <div className={cx('flex flex-wrap items-center gap-2 text-[13px] text-muted', !compact && 'mt-1')}>
             <OrderStatusBadge order={o} />
             <span>Placed {o.placedAt}</span>
-            {o.distanceKm && <span>· {o.distanceKm} km away</span>}
           </div>
         </div>
         <div className="flex gap-1.5" data-print-hide>
           <IconButton variant="secondary" size="sm" label="Print ticket" onClick={() => window.print()}>
             <Printer size={16} />
           </IconButton>
-          <a
-            href={`tel:${o.phone.replace(/\s/g, '')}`}
-            aria-label="Call customer"
-            title="Call customer"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-white text-muted shadow-[0_1px_2px_oklch(0_0_0/0.04)] transition-colors hover:bg-canvas hover:text-ink"
-          >
-            <Phone size={16} />
-          </a>
+          {o.phone && (
+            <a
+              href={`tel:${o.phone.replace(/\s/g, '')}`}
+              aria-label="Call customer"
+              title="Call customer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line-strong bg-white text-muted shadow-[0_1px_2px_oklch(0_0_0/0.04)] transition-colors hover:bg-canvas hover:text-ink"
+            >
+              <Phone size={16} />
+            </a>
+          )}
         </div>
       </div>
 
@@ -415,19 +359,11 @@ function OrderDetail({
         <div>
           <p className={label}>Customer</p>
           <p className="mt-1.5 text-sm font-medium">{o.customer}</p>
-          <p className="text-[13px] text-muted tabular-nums">+234 {o.phone.replace(/^0/, '')}</p>
-          <p className="mt-1 text-[13px] text-gray-700">{o.address}</p>
+          {o.phone && <p className="text-[13px] text-muted tabular-nums">{o.phone}</p>}
         </div>
         <div>
-          <p className={label}>Fulfilment</p>
-          <p className="mt-1.5 flex items-center gap-2 text-sm font-medium">
-            {o.method === 'Delivery' ? <Bike size={16} className="text-muted" /> : <Store size={16} className="text-muted" />}
-            {o.method === 'Delivery' ? 'OYO Express delivery' : 'Counter pickup'}
-          </p>
-          <p className="text-[13px] text-ok-fg">Paid · {o.paid}</p>
-          {o.method === 'Delivery' && (
-            <p className="text-[13px] text-muted">{o.rider ? `Rider: ${o.rider.name}` : 'Nearest rider is 4 mins away'}</p>
-          )}
+          <p className={label}>Deliver to</p>
+          <p className="mt-1.5 text-sm text-gray-700">{o.address}</p>
         </div>
       </div>
 
@@ -446,31 +382,11 @@ function OrderDetail({
             </li>
           ))}
         </ul>
-        {o.note && (
-          <div className="mt-4 rounded-lg bg-brand-50 p-3 text-[13px]">
-            <p className="font-medium">Kitchen note</p>
-            <p className="text-gray-800">“{o.note}”</p>
-          </div>
-        )}
       </div>
 
-      <dl className="mt-6 space-y-2.5 border-t border-line pt-5 text-[13px] text-muted">
-        <div className="flex justify-between">
-          <dt>Subtotal</dt>
-          <dd className="tabular-nums text-ink">{naira(subtotal)}</dd>
-        </div>
-        <div className="flex justify-between">
-          <dt>Platform commission (15%)</dt>
-          <dd className="tabular-nums">−{naira(commission)}</dd>
-        </div>
-        <div className="flex justify-between">
-          <dt>Packaging fee</dt>
-          <dd className="tabular-nums">+{naira(PACKAGING_FEE)}</dd>
-        </div>
-        <div className="flex justify-between border-t border-line pt-3 text-sm font-semibold text-ink">
-          <dt>Your payout</dt>
-          <dd className="tabular-nums">{naira(payout)}</dd>
-        </div>
+      <dl className="mt-6 flex justify-between border-t border-line pt-5 text-sm font-semibold">
+        <dt>Order total</dt>
+        <dd className="tabular-nums">{naira(o.total)}</dd>
       </dl>
 
       {o.status === 'incoming' && (
@@ -486,10 +402,10 @@ function OrderDetail({
             />
           </div>
           <div className="mt-4 grid gap-2 sm:grid-cols-[auto_1fr]">
-            <Button variant="dangerSoft" icon={<CircleX size={16} />} onClick={onReject}>
+            <Button variant="dangerSoft" icon={<CircleX size={16} />} disabled={busy} onClick={onReject}>
               Reject
             </Button>
-            <Button icon={<Check size={16} />} onClick={() => onAccept(mins)}>
+            <Button icon={<Check size={16} />} loading={busy} onClick={() => onAccept(mins)}>
               Accept · send to kitchen ({mins}m)
             </Button>
           </div>
@@ -497,14 +413,14 @@ function OrderDetail({
       )}
       {o.status === 'prep' && (
         <div className="mt-6 border-t border-line pt-5" data-print-hide>
-          <Button variant="success" className="w-full" icon={<CircleCheck size={16} />} onClick={onReady}>
+          <Button variant="success" className="w-full" icon={<CircleCheck size={16} />} loading={busy} onClick={onReady}>
             Mark as ready for pickup
           </Button>
         </div>
       )}
       {o.status === 'ready' && (
         <p className="mt-6 flex items-center gap-2 rounded-lg bg-ok-50 p-3 text-[13px] text-ok-fg" data-print-hide>
-          <KeyRound size={16} className="shrink-0" /> Verify the handover PIN on the order card to complete it.
+          <Bike size={16} className="shrink-0" /> Waiting for the rider to collect.
         </p>
       )}
     </div>

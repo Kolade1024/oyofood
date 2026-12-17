@@ -57,8 +57,6 @@
   --animate-drawer-in: drawer-in 300ms var(--ease-drawer) both;
   --animate-drawer-out: drawer-out 190ms var(--ease-drawer) both;
   --animate-toast-out: toast-out 200ms var(--ease-snappy) 3000ms forwards;
-  --animate-shake: shake 320ms var(--ease-snappy);
-
   --animate-slide-progress: slide-progress 7s linear forwards;
 
   @keyframes slide-progress {
@@ -90,10 +88,6 @@
   }
   @keyframes toast-out {
     to { opacity: 0; transform: translateY(4px) scale(0.97); }
-  }
-  @keyframes shake {
-    20%, 60% { transform: translateX(-4px); }
-    40%, 80% { transform: translateX(4px); }
   }
 }
 
@@ -176,7 +170,6 @@ textarea:focus-visible {
   @keyframes drawer-in { from { opacity: 0; } }
   @keyframes drawer-out { to { opacity: 0; } }
   @keyframes toast-out { to { opacity: 0; } }
-  @keyframes shake { from { opacity: 1; } }
   .animate-slide-progress {
     animation: none !important;
   }

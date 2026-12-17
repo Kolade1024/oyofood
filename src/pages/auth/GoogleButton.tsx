@@ -1,3 +1,7 @@
+/** The API has no Google sign-in yet. */
+// oxlint-disable-next-line react/only-export-components
+export const googleSoon = 'Google sign-in is not available yet. Use your email instead.'
+
 export function GoogleIcon({ size = 20 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden>

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { AuthLayout } from '../../components/AuthLayout'
 import { Button } from '../../components/ui'
-import { GoogleButton } from './GoogleButton'
+import { GoogleButton, googleSoon } from './GoogleButton'
 import { useApp } from '../../context/AppContext'
 
 const copy = {
@@ -25,7 +25,7 @@ const copy = {
 
 export default function Welcome() {
   const nav = useNavigate()
-  const { lang, login } = useApp()
+  const { lang, notify } = useApp()
   const t = copy[lang]
 
   return (
@@ -44,10 +44,7 @@ export default function Welcome() {
         <Divider label={t.or} />
         <GoogleButton
           label={t.google}
-          onClick={() => {
-            login()
-            nav('/dashboard')
-          }}
+          onClick={() => notify(googleSoon, 'info')}
         />
 
         <p className="mx-auto mt-8 max-w-[270px] text-center text-[13px] leading-[18px] text-gray-700">

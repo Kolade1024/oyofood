@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Percent, Plus, TriangleAlert } from 'lucide-react'
-import { Badge, Button, EmptyState, Field, Input, Meter, PageBody, PageHeader, Sheet, StatCard, Tabs } from '../../components/ui'
+import { Badge, Button, EmptyState, Field, Input, PageBody, PageHeader, Sheet, Skeleton, StatCard, Tabs } from '../../components/ui'
 import { DatePicker } from '../../components/DateTimePickers'
 import { Select } from '../../components/Select'
 import { useApp } from '../../context/AppContext'
-import { categories } from '../../data/mock'
+import { useCategories } from '../../api/menu'
+import { useCreatePromotion, usePromotions, useTogglePromotion } from '../../api/promotions'
 import type { Promotion } from '../../data/mock'
 import { cx } from '../../lib/format'
-import { listCard, withViewTransition } from '../../lib/viewTransition'
+import { listCard } from '../../lib/viewTransition'
 
 type Tab = 'active' | 'scheduled' | 'expired'
 
@@ -20,11 +21,15 @@ const emptyForm = {
   cap: '150',
   start: '',
   end: '',
-  category: 'Entire Store Menu',
+  category: 'all',
 }
 
 export default function Promotions() {
-  const { promotions, addPromotion, togglePromotion, notify } = useApp()
+  const { notify } = useApp()
+  const { data: promotions = [], isPending, error } = usePromotions()
+  const { data: categories = [] } = useCategories()
+  const create = useCreatePromotion()
+  const toggle = useTogglePromotion()
   const [tab, setTab] = useState<Tab>('active')
   const [form, setForm] = useState(emptyForm)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -34,7 +39,7 @@ export default function Promotions() {
   const list = promotions.filter((p) => p.status === tab)
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }))
 
-  const submit = (status: Promotion['status']) => {
+  const submit = (publish: boolean) => {
     const errs: Record<string, string> = {}
     if (form.name.trim().length < 3) errs.name = 'Name your promotion'
     if (!/^[A-Z0-9]{4,12}$/.test(form.code)) errs.code = '4–12 letters/numbers'
@@ -44,31 +49,31 @@ export default function Promotions() {
     if (!form.start || !form.end) errs.start = 'Pick start and end dates'
     else if (form.end < form.start) errs.start = 'End date must be after start date'
     setErrors(errs)
-    if (Object.keys(errs).length) return
+    if (Object.keys(errs).length || create.isPending) return
 
-    const startsLater = new Date(form.start) > new Date()
-    const fmt = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-    const finalStatus = status === 'draft' ? 'scheduled' : startsLater ? 'scheduled' : 'active'
-    addPromotion({
-      id: 'p' + Date.now(),
-      name: form.name.trim(),
-      code: form.code,
-      description:
-        (form.type === 'percent' ? `${v}% off` : form.type === 'fixed' ? `₦${v.toLocaleString()} off` : 'Free delivery') +
-        ` on ${form.category === 'Entire Store Menu' ? 'all orders' : form.category} with minimum order of ₦${Number(form.minOrder).toLocaleString()}.`,
-      redeemed: 0,
-      cap: Number(form.cap) || undefined,
-      unit: 'orders',
-      period: `${fmt(form.start)} - ${fmt(form.end)}`,
-      eligible: `Eligible: ${form.category}`,
-      footer: status === 'draft' ? 'Saved as draft' : 'Just launched',
-      status: finalStatus,
-      bar: 'brand',
-    })
-    setForm(emptyForm)
-    setTab(finalStatus === 'active' ? 'active' : 'scheduled')
-    setFormOpen(false)
-    notify(status === 'draft' ? 'Promotion saved as draft' : `${form.code} is ${finalStatus === 'active' ? 'live' : 'scheduled'}!`)
+    create.mutate(
+      {
+        name: form.name.trim(),
+        couponVoucherCode: form.code,
+        itemCategoryId: form.category === 'all' ? null : form.category,
+        discountType: form.type === 'percent' ? 'Percentage' : 'FixedAmount',
+        discountValue: v,
+        minimumOrderRequirement: Number(form.minOrder) || 0,
+        maxRedemptionsBudget: Number(form.cap) || 0,
+        // The whole of the first and last day count, in the owner's own time zone.
+        startDate: new Date(`${form.start}T00:00:00`).toISOString(),
+        endDate: new Date(`${form.end}T23:59:59`).toISOString(),
+        isActive: publish,
+      },
+      {
+        onSuccess: (p) => {
+          setForm(emptyForm)
+          setTab(p.status)
+          setFormOpen(false)
+          notify(!publish ? 'Promotion saved as draft' : `${p.code} is ${p.status === 'active' ? 'live' : 'scheduled'}!`)
+        },
+      },
+    )
   }
 
   const openForm = () => {
@@ -102,7 +107,7 @@ export default function Promotions() {
 
       <PageBody>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Active campaigns" value={count('active')} hint="2 coupons, 1 combo special" />
+          <StatCard label="Active campaigns" value={count('active')} />
           <StatCard label="Redemptions" value="348" hint="31% of monthly orders" />
           <StatCard label="Promo revenue" value="₦1,642,800" delta="+34%" hint="sales lift" />
           <StatCard
@@ -116,16 +121,26 @@ export default function Promotions() {
           />
         </div>
 
-        {list.length > 0 ? (
+        {isPending ? (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading promotions">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-56 rounded-xl" />
+            ))}
+          </div>
+        ) : error ? (
+          <EmptyState icon={<Percent size={18} />} title="Promotions couldn't load" description={error.message} />
+        ) : list.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {list.map((p) => (
               <PromoCard
                 key={p.id}
                 promo={p}
-                onToggle={() => {
-                  withViewTransition(() => togglePromotion(p.id))
-                  notify(p.status === 'active' ? `${p.code} paused` : `${p.code} is live`, p.status === 'active' ? 'info' : 'ok')
-                }}
+                busy={toggle.isPending && toggle.variables.id === p.id}
+                onToggle={() =>
+                  toggle.mutate(p, {
+                    onSuccess: (next) => notify(!next.on ? `${p.code} paused` : `${p.code} is ${next.status === 'active' ? 'live' : 'scheduled'}`, next.on ? 'ok' : 'info'),
+                  })
+                }
               />
             ))}
           </div>
@@ -156,10 +171,12 @@ export default function Promotions() {
                 <TriangleAlert size={14} /> Fix {errorCount} {errorCount === 1 ? 'field' : 'fields'} to continue
               </p>
             )}
-            <Button variant="secondary" onClick={() => submit('draft')}>
+            <Button variant="secondary" disabled={create.isPending} onClick={() => submit(false)}>
               Save as draft
             </Button>
-            <Button onClick={() => submit('active')}>Publish</Button>
+            <Button loading={create.isPending} onClick={() => submit(true)}>
+              Publish
+            </Button>
           </>
         }
       >
@@ -186,7 +203,6 @@ export default function Promotions() {
                 options={[
                   { value: 'percent', label: 'Percentage (%)' },
                   { value: 'fixed', label: 'Fixed amount (₦)' },
-                  { value: 'delivery', label: 'Free delivery' },
                 ]}
               />
             </Field>
@@ -194,11 +210,10 @@ export default function Promotions() {
               <Input
                 inputMode="numeric"
                 placeholder={form.type === 'percent' ? '20' : '500'}
-                disabled={form.type === 'delivery'}
-                value={form.type === 'delivery' ? '100' : form.value}
+                value={form.value}
                 invalid={!!errors.value}
                 onChange={(e) => set({ value: e.target.value.replace(/\D/g, '') })}
-                right={form.type === 'percent' ? '% off' : form.type === 'fixed' ? '₦ off' : '%'}
+                right={form.type === 'percent' ? '% off' : '₦ off'}
               />
             </Field>
             <Field label="Minimum order (₦)" required>
@@ -225,7 +240,7 @@ export default function Promotions() {
           </div>
 
           <Field label="Applies to" required>
-            <Select value={form.category} onChange={(category) => set({ category })} options={['Entire Store Menu', ...categories]} />
+            <Select value={form.category} onChange={(category) => set({ category })} options={[{ value: 'all', label: 'Entire store menu' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]} />
           </Field>
         </div>
       </Sheet>
@@ -233,8 +248,7 @@ export default function Promotions() {
   )
 }
 
-function PromoCard({ promo: p, onToggle }: { promo: Promotion; onToggle: () => void }) {
-  const pct = p.cap ? Math.min(100, (p.redeemed / p.cap) * 100) : 55
+function PromoCard({ promo: p, busy, onToggle }: { promo: Promotion; busy: boolean; onToggle: () => void }) {
   return (
     <div
       style={listCard(p.id)}
@@ -246,34 +260,32 @@ function PromoCard({ promo: p, onToggle }: { promo: Promotion; onToggle: () => v
             Active
           </Badge>
         )}
-        {p.status === 'scheduled' && <Badge tone="gray">Scheduled</Badge>}
+        {p.status === 'scheduled' && <Badge tone="gray">{p.on ? 'Scheduled' : 'Paused'}</Badge>}
         {p.status === 'expired' && <Badge tone="gray">Ended</Badge>}
         <span className="rounded-md border border-dashed border-line-strong bg-canvas px-2 py-0.5 font-mono text-xs font-medium tracking-wider">{p.code}</span>
       </div>
       <h3 className="mt-3 text-[15px] font-semibold">{p.name}</h3>
       <p className="mt-1 text-[13px] leading-5 text-muted">{p.description}</p>
       <div className="mb-4 mt-4 space-y-3 border-t border-line pt-4 text-[13px]">
-        <div>
-          <div className="mb-1.5 flex justify-between">
-            <span className="text-muted">Redeemed</span>
-            <span className="font-medium tabular-nums">{p.cap ? `${p.redeemed} / ${p.cap} ${p.unit}` : `${p.redeemed} ${p.unit}`}</span>
-          </div>
-          <Meter value={pct} tone={p.bar === 'ok' ? 'ok' : 'brand'} />
-        </div>
+        {p.cap && (
+          <p className="flex justify-between">
+            <span className="text-muted">Redemption limit</span>
+            <span className="font-medium tabular-nums">{p.cap} uses</span>
+          </p>
+        )}
         <p className="text-muted">
           <span className="text-gray-700">{p.period}</span>
           <br />
           {p.eligible}
         </p>
       </div>
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
-        {p.footer}
-        {p.status !== 'expired' && (
-          <Button variant="ghost" size="sm" className="-mr-2" onClick={onToggle}>
-            {p.status === 'active' ? 'Pause' : 'Resume'}
+      {p.status !== 'expired' && (
+        <div className="mt-auto flex justify-end border-t border-line pt-3">
+          <Button variant="ghost" size="sm" className="-mr-2" loading={busy} onClick={onToggle}>
+            {p.on ? 'Pause' : 'Resume'}
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }

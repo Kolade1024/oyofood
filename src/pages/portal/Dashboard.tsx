@@ -1,13 +1,49 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Download, Plus, ReceiptText } from 'lucide-react'
+import { Bell, Download, Plus, ReceiptText, Search, TrendingUp } from 'lucide-react'
 import { OrderStatusBadge } from '../../components/OrderStatusBadge'
-import { Badge, Button, Card, CardHeader, EmptyState, PageBody, PageHeader, StatCard, Table, Tabs, Td, Th, Tr } from '../../components/ui'
+import { Badge, Button, Card, CardHeader, EmptyState, PageBody, PageHeader, Table, Tabs, Td, Th, Tr } from '../../components/ui'
 import { ChartTooltip, axisTick, chartColors } from '../../components/charts'
 import { useApp } from '../../context/AppContext'
-import { hourlySales, orderTotal, topMeals, vendor, weeklySales } from '../../data/mock'
+import { useOrderAction, useOrders } from '../../api/orders'
+import { useVendor } from '../../api/restaurant'
+import { hourlySales, topMeals, weeklySales } from '../../data/mock'
 import { naira } from '../../lib/format'
+
+/** Figure with its 3D illustration, as in the dashboard design. */
+function KpiCard({ img, label, value, delta, hint }: { img: string; label: string; value: string; delta?: string; hint?: string }) {
+  return (
+    <Card className="group flex items-center gap-5 p-6 sm:gap-7 sm:px-7">
+      <span className="relative flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-full bg-[radial-gradient(circle_at_50%_55%,#fde3bf,#fff3e0_70%)]">
+        <img
+          src={img}
+          alt=""
+          width={64}
+          height={60}
+          className="h-auto w-16 transition-[translate] duration-300 ease-snappy motion-safe:group-hover:-translate-y-0.5"
+        />
+      </span>
+      <div className="min-w-0">
+        <p className="text-[13px] text-muted">{label}</p>
+        <p className="mt-2 text-2xl font-bold tracking-tight tabular-nums">{value}</p>
+        {(delta || hint) && (
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
+            {delta && (
+              <span className="inline-flex items-center gap-1 font-medium text-ok-fg tabular-nums">
+                <TrendingUp size={14} /> {delta}
+              </span>
+            )}
+            {hint}
+          </p>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+const squareBtn =
+  'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-white text-gray-700 shadow-[0_1px_2px_oklch(0_0_0/0.04)] transition-[background-color,border-color,scale] duration-150 hover:border-subtle hover:bg-canvas motion-safe:active:scale-[0.96]'
 
 function greeting() {
   const h = new Date().getHours()
@@ -16,18 +52,24 @@ function greeting() {
 
 export default function Dashboard() {
   const nav = useNavigate()
-  const { orders, setOrderStatus, notify } = useApp()
+  const { notify } = useApp()
+  const vendor = useVendor()
+  const { orders, isPending, error } = useOrders()
+  const action = useOrderAction()
   const [range, setRange] = useState<'hourly' | 'weekly'>('hourly')
 
   const incoming = orders.filter((o) => o.status === 'incoming')
   const prep = orders.filter((o) => o.status === 'prep')
   const ready = orders.filter((o) => o.status === 'ready')
+  const todays = orders.filter((o) => o.status !== 'cancelled' && new Date(o.createdAt).toDateString() === new Date().toDateString())
+  const revenue = todays.reduce((s, o) => s + o.total, 0)
+  const figure = (v: string) => (isPending || (error && orders.length === 0) ? '-' : v)
   const queue = [...incoming.slice(0, 2), ...prep.slice(0, 1), ...ready.slice(0, 1)]
 
   const exportReport = () => {
-    const rows = [['Order ID', 'Customer', 'Items', 'Amount', 'Method', 'Status']]
+    const rows = [['Order ID', 'Customer', 'Items', 'Amount', 'Status']]
     orders.forEach((o) =>
-      rows.push([o.id, o.customer, o.items.map((i) => `${i.qty}x ${i.name}`).join('; '), String(orderTotal(o)), o.method, o.status]),
+      rows.push([o.id, o.customer, o.items.map((i) => `${i.qty}x ${i.name}`).join('; '), String(o.total), o.status]),
     )
     const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n')
     const a = document.createElement('a')
@@ -42,21 +84,42 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
-        title={`${greeting()}, Babatunde`}
+        title={`${greeting()}, ${vendor.firstName}`}
         subtitle={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {vendor.branch}
+            {vendor.brand}
             <span aria-hidden className="text-subtle">
               ·
             </span>
             {today}
-            <Badge tone="ok" className="ml-1">
-              Verified
-            </Badge>
+            {vendor.status === 'PendingVerification' ? (
+              <Badge tone="brand" className="ml-1">
+                Pending verification
+              </Badge>
+            ) : (
+              vendor.status === 'Active' && (
+                <Badge tone="ok" className="ml-1">
+                  Verified
+                </Badge>
+              )
+            )}
           </span>
         }
         actions={
           <>
+            <button type="button" aria-label="Search orders" title="Search orders" className={squareBtn} onClick={() => nav('/orders?search=1')}>
+              <Search size={18} />
+            </button>
+            <button
+              type="button"
+              aria-label={incoming.length ? `Notifications, ${incoming.length} new orders` : 'Notifications'}
+              title="Notifications"
+              className={squareBtn}
+              onClick={() => nav('/orders')}
+            >
+              <Bell size={18} />
+              {incoming.length > 0 && <span aria-hidden className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-brand ring-2 ring-white" />}
+            </button>
             <Button variant="secondary" icon={<Download size={16} />} onClick={exportReport}>
               Export report
             </Button>
@@ -69,7 +132,10 @@ export default function Dashboard() {
 
       <PageBody>
         {incoming.length > 0 && (
-          <div className="flex flex-col gap-3 rounded-xl border border-brand-100 bg-brand-50 p-4 sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex items-center gap-4 rounded-xl border border-brand-100 bg-brand-50 py-3.5 pl-4 pr-4 sm:pl-5">
+            <span aria-hidden className="text-[28px] leading-none">
+              🍔
+            </span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">
                 {incoming.length} new {incoming.length === 1 ? 'order' : 'orders'} waiting
@@ -81,11 +147,11 @@ export default function Dashboard() {
           </div>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard label="Revenue today" value="₦348,200" delta="+18.4%" hint="vs yesterday" />
-          <StatCard label="Orders today" value="74" delta="+12%" hint={`${incoming.length} incoming now`} />
-          <StatCard label="Kitchen queue" value={`${prep.length + incoming.length} active`} hint={`${ready.length} ready for pickup`} />
-          <StatCard label="Avg. order value" value="₦4,705" delta="+4.5%" hint="high combo demand" />
+        <div className="grid gap-4 md:grid-cols-2 md:gap-6">
+          <KpiCard img="/images/kpi/revenue.png" label="Revenue today" value={figure(naira(revenue))} />
+          <KpiCard img="/images/kpi/orders.png" label="Orders today" value={figure(String(todays.length))} hint={`${incoming.length} incoming now`} />
+          <KpiCard img="/images/kpi/kitchen.png" label="Kitchen queue" value={figure(`${prep.length + incoming.length} active`)} hint={`${ready.length} ready for pickup`} />
+          <KpiCard img="/images/kpi/aov.png" label="Avg. order value" value={figure(todays.length ? naira(Math.round(revenue / todays.length)) : naira(0))} hint="today" />
         </div>
 
         <div className="grid gap-4 xl:grid-cols-[1fr_320px]">
@@ -141,7 +207,7 @@ export default function Dashboard() {
               title="Top sellers"
               description="Last 7 days"
               action={
-                <Button variant="ghost" size="sm" className="-mr-2" onClick={() => nav('/menu')}>
+                <Button variant="secondary" size="sm" className="border-ink!" onClick={() => nav('/menu')}>
                   View menu
                 </Button>
               }
@@ -169,7 +235,7 @@ export default function Dashboard() {
             className="p-5"
             title="Kitchen queue"
             action={
-              <Button variant="secondary" size="sm" onClick={() => nav('/orders')}>
+              <Button variant="secondary" size="sm" className="border-ink!" onClick={() => nav('/orders')}>
                 All orders
               </Button>
             }
@@ -181,7 +247,6 @@ export default function Dashboard() {
                 <Th>Customer</Th>
                 <Th>Items</Th>
                 <Th align="right">Amount</Th>
-                <Th>Method</Th>
                 <Th>Status</Th>
                 <Th align="right">
                   <span className="sr-only">Action</span>
@@ -198,12 +263,10 @@ export default function Dashboard() {
                   </Td>
                   <Td className="max-w-[240px]">
                     <p className="truncate">{o.items.map((i) => `${i.qty}× ${i.name}`).join(', ')}</p>
-                    {o.note && <p className="truncate text-xs text-muted">Note: “{o.note}”</p>}
                   </Td>
                   <Td align="right" className="font-medium tabular-nums">
-                    {naira(orderTotal(o))}
+                    {naira(o.total)}
                   </Td>
-                  <Td className="text-gray-700">{o.method}</Td>
                   <Td>
                     <OrderStatusBadge order={o} />
                   </Td>
@@ -212,10 +275,8 @@ export default function Dashboard() {
                       <Button
                         size="sm"
                         className="w-28"
-                        onClick={() => {
-                          setOrderStatus(o.id, 'prep', { prepMins: 20, prepLeft: 20 })
-                          notify(`#${o.id} accepted and sent to the kitchen`)
-                        }}
+                        loading={action.isPending && action.variables.order.uuid === o.uuid}
+                        onClick={() => action.mutate({ order: o, action: 'accept' }, { onSuccess: () => notify(`#${o.id} accepted and sent to the kitchen`) })}
                       >
                         Accept
                       </Button>
@@ -225,29 +286,27 @@ export default function Dashboard() {
                         variant="success"
                         size="sm"
                         className="w-28"
-                        onClick={() => {
-                          setOrderStatus(o.id, 'ready')
-                          notify(`#${o.id} marked ready for pickup`)
-                        }}
+                        loading={action.isPending && action.variables.order.uuid === o.uuid}
+                        onClick={() => action.mutate({ order: o, action: 'ready' }, { onSuccess: () => notify(`#${o.id} marked ready for pickup`) })}
                       >
                         Mark ready
                       </Button>
                     )}
                     {o.status === 'ready' && (
                       <Button variant="secondary" size="sm" className="w-28" onClick={() => nav('/orders?tab=ready')}>
-                        Hand over
+                        View
                       </Button>
                     )}
                   </Td>
                 </Tr>
               ))}
-              {queue.length === 0 && (
+              {queue.length === 0 && !isPending && (
                 <tr>
-                  <td colSpan={7} className="p-5">
+                  <td colSpan={6} className="p-5">
                     <EmptyState
                       icon={<ReceiptText size={18} />}
-                      title="Kitchen queue is clear"
-                      description="New orders will appear here the moment customers place them."
+                      title={error ? "Orders couldn't load" : 'Kitchen queue is clear'}
+                      description={error ? error.message : 'New orders will appear here as customers place them.'}
                     />
                   </td>
                 </tr>

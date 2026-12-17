@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { AuthLayout } from '../../components/AuthLayout'
 import { Button, Field, Input } from '../../components/ui'
-import { GoogleButton } from './GoogleButton'
+import { GoogleButton, googleSoon } from './GoogleButton'
 import { Divider } from './Welcome'
+import { useLogin } from '../../api/auth'
 import { useApp } from '../../context/AppContext'
+import { useAuthed } from '../../lib/session'
 
 const copy = {
   en: {
@@ -38,14 +40,14 @@ const copy = {
 }
 
 export default function Login() {
-  const nav = useNavigate()
-  const { lang, login, notify } = useApp()
+  const { lang, notify } = useApp()
+  const authed = useAuthed()
+  const login = useLogin()
   const t = copy[lang]
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
-  const [loading, setLoading] = useState(false)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -54,13 +56,14 @@ export default function Login() {
     if (password.length < 8) errs.password = 'Password must be at least 8 characters'
     setErrors(errs)
     if (Object.keys(errs).length) return
-    setLoading(true)
-    setTimeout(() => {
-      login()
-      notify('Welcome back, Babatunde!')
-      nav('/dashboard')
-    }, 600)
+    login.mutateAsync({ email: email.trim(), password }).then(
+      (u) => notify(`Welcome back, ${u.fullName.split(' ')[0]}!`),
+      (err: Error) => setErrors({ password: err.message }),
+    )
   }
+
+  // The portal sends owners who have not finished signing up back to where they stopped.
+  if (authed) return <Navigate to="/dashboard" replace />
 
   return (
     <AuthLayout>
@@ -70,10 +73,7 @@ export default function Login() {
         <div className="mt-7">
           <GoogleButton
             label={t.google}
-            onClick={() => {
-              login()
-              nav('/dashboard')
-            }}
+            onClick={() => notify(googleSoon, 'info')}
           />
         </div>
         <Divider label={t.or} />
@@ -111,7 +111,7 @@ export default function Login() {
 
         <Button
           type="submit"
-          loading={loading}
+          loading={login.isPending}
           disabled={!email || !password}
           className="mt-6 h-11 w-full disabled:bg-hover disabled:text-muted disabled:opacity-100"
         >
@@ -120,7 +120,7 @@ export default function Login() {
 
         <p className="mt-9 text-center text-[13px] text-muted">
           {t.newUser}{' '}
-          <Link to="/signup/1" className="font-medium text-brand-fg hover:underline">
+          <Link to="/signup" className="font-medium text-brand-fg hover:underline">
             {t.create}
           </Link>
         </p>

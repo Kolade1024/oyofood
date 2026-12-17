@@ -1,6 +1,5 @@
-import { useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { LogOut, ShieldAlert, Trash2 } from 'lucide-react'
 import {
   Avatar,
@@ -15,45 +14,28 @@ import {
   PageBody,
   PageHeader,
   Tabs,
-  Textarea,
   Toggle,
   useLatchedValue,
 } from '../../components/ui'
 import { Select } from '../../components/Select'
 import { useApp } from '../../context/AppContext'
-import { vendor } from '../../data/mock'
+import { logout } from '../../api/auth'
+import { useVendor } from '../../api/restaurant'
+import { CardFooter, ProfileSettings, Section } from './ProfileSettings'
 
 type Tab = 'profile' | 'alerts' | 'security' | 'staff'
 const tabIds: Tab[] = ['profile', 'alerts', 'security', 'staff']
 
 const staffRoles = ['Kitchen Staff', 'Cashier', 'Branch Manager']
 
-function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="grid gap-4 lg:grid-cols-[260px_1fr] lg:gap-10">
-      <div>
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        {description && <p className="mt-1 text-[13px] leading-5 text-muted">{description}</p>}
-      </div>
-      {children}
-    </section>
-  )
-}
-
-function CardFooter({ children }: { children: ReactNode }) {
-  return <div className="flex items-center justify-end gap-2 rounded-b-xl border-t border-line bg-canvas px-5 py-3">{children}</div>
-}
-
 export default function Settings() {
-  const nav = useNavigate()
   const [params, setParams] = useSearchParams()
-  const { logout, notify } = useApp()
+  const { notify } = useApp()
+  const vendor = useVendor()
   const tabParam = params.get('tab') as Tab
   const tab: Tab = tabIds.includes(tabParam) ? tabParam : 'profile'
   const setTab = (t: Tab) => setParams(t === 'profile' ? {} : { tab: t }, { replace: true })
 
-  const [profile, setProfile] = useState({ owner: vendor.owner, brand: vendor.brand, email: vendor.email, phone: vendor.phone, bio: vendor.bio })
-  const [logo, setLogo] = useState<string>('/images/meal1.jpg')
   const [alerts, setAlerts] = useState({ chime: true, sms: true, whatsapp: false, email: true, push: true })
   const [pw, setPw] = useState({ current: '', next: '' })
   const [twoFA, setTwoFA] = useState(true)
@@ -67,18 +49,7 @@ export default function Settings() {
   const [inviteOpen, setInviteOpen] = useState(false)
   const [removing, setRemoving] = useState<number | null>(null)
   const [logoutOpen, setLogoutOpen] = useState(false)
-  const logoRef = useRef<HTMLInputElement>(null)
   const removingName = useLatchedValue(removing !== null ? staff[removing]?.name : null)
-
-  const save = () => {
-    if (!profile.owner.trim() || !profile.brand.trim() || !/^\S+@\S+\.\S+$/.test(profile.email)) {
-      notify('Please fill in all required profile fields', 'bad')
-      return
-    }
-    notify('Preferences saved')
-  }
-
-  const emailInvalid = !!profile.email && !/^\S+@\S+\.\S+$/.test(profile.email)
 
   const alertRows: [keyof typeof alerts, string, string][] = [
     ['chime', 'New-order chime', 'Ring repeatedly until an incoming order is accepted.'],
@@ -105,56 +76,7 @@ export default function Settings() {
       </PageHeader>
 
       <PageBody className="max-w-[1080px] space-y-10">
-        {tab === 'profile' && (
-          <Section title="Restaurant profile" description="Shown to customers on your store page and used for account notices.">
-            <Card>
-              <div className="space-y-5 p-5">
-                <div className="flex items-center gap-4">
-                  <span className="relative h-16 w-16 shrink-0">
-                    <img src={logo} alt="Restaurant logo" className="h-16 w-16 rounded-xl object-cover" />
-                    <span className="absolute inset-0 rounded-xl outline-1 -outline-offset-1 outline-black/10" />
-                  </span>
-                  <div>
-                    <input
-                      ref={logoRef}
-                      type="file"
-                      accept="image/png,image/jpeg"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0]
-                        if (f) setLogo(URL.createObjectURL(f))
-                      }}
-                    />
-                    <Button variant="secondary" size="sm" onClick={() => logoRef.current?.click()}>
-                      Change logo
-                    </Button>
-                    <p className="mt-1.5 text-xs text-muted">Square JPG or PNG, at least 400×400px</p>
-                  </div>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Owner name" required error={!profile.owner.trim() ? 'Required' : undefined}>
-                    <Input value={profile.owner} invalid={!profile.owner.trim()} onChange={(e) => setProfile({ ...profile, owner: e.target.value })} />
-                  </Field>
-                  <Field label="Restaurant name" required error={!profile.brand.trim() ? 'Required' : undefined}>
-                    <Input value={profile.brand} invalid={!profile.brand.trim()} onChange={(e) => setProfile({ ...profile, brand: e.target.value })} />
-                  </Field>
-                  <Field label="Email" required error={emailInvalid ? 'Enter a valid email address' : undefined}>
-                    <Input type="email" value={profile.email} invalid={emailInvalid} onChange={(e) => setProfile({ ...profile, email: e.target.value })} />
-                  </Field>
-                  <Field label="Manager phone" required>
-                    <Input type="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} />
-                  </Field>
-                </div>
-                <Field label="Public bio" hint="A sentence or two about your kitchen.">
-                  <Textarea rows={3} value={profile.bio} onChange={(e) => setProfile({ ...profile, bio: e.target.value })} />
-                </Field>
-              </div>
-              <CardFooter>
-                <Button onClick={save}>Save changes</Button>
-              </CardFooter>
-            </Card>
-          </Section>
-        )}
+        {tab === 'profile' && <ProfileSettings />}
 
         {tab === 'alerts' && (
           <Section title="Order alerts">
@@ -173,7 +95,7 @@ export default function Settings() {
                 ))}
               </ul>
               <CardFooter>
-                <Button onClick={save}>Save preferences</Button>
+                <Button onClick={() => notify('Preferences saved')}>Save preferences</Button>
               </CardFooter>
             </Card>
           </Section>
@@ -241,9 +163,9 @@ export default function Settings() {
             <Section title="Session" description="Signing out pauses order chimes on this tablet or computer.">
               <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
-                  <Avatar name={profile.owner} tone="dark" />
+                  <Avatar name={vendor.owner} tone="dark" />
                   <div>
-                    <p className="text-sm font-medium">{profile.owner}</p>
+                    <p className="text-sm font-medium">{vendor.owner}</p>
                     <p className="text-[13px] text-muted">Signed in on this device</p>
                   </div>
                 </div>
@@ -273,12 +195,12 @@ export default function Settings() {
               </div>
               <ul className="divide-y divide-line">
                 <li className="flex items-center gap-3 px-5 py-3.5">
-                  <Avatar name={profile.owner} tone="dark" />
+                  <Avatar name={vendor.owner} tone="dark" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
-                      {profile.owner} <span className="font-normal text-muted">(you)</span>
+                      {vendor.owner} <span className="font-normal text-muted">(you)</span>
                     </p>
-                    <p className="truncate text-[13px] text-muted">{profile.email}</p>
+                    <p className="truncate text-[13px] text-muted">{vendor.email}</p>
                   </div>
                   <Badge tone="dark">Owner</Badge>
                 </li>
@@ -386,8 +308,7 @@ export default function Settings() {
         open={logoutOpen}
         onClose={() => setLogoutOpen(false)}
         onConfirm={() => {
-          logout()
-          nav('/login')
+          void logout()
         }}
         title="Log out of OYO Food?"
         description="You'll stop receiving order chimes on this device until you log in again."

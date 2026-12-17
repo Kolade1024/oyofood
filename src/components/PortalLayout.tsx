@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import {
   CalendarClock,
   ChartSpline,
@@ -17,9 +17,12 @@ import {
   UtensilsCrossed,
   Wallet,
 } from 'lucide-react'
-import { Avatar, BrandBadge, ConfirmDialog, IconButton, Overlay, Skeleton, Toggle, usePresence } from './ui'
+import { Avatar, BrandBadge, Button, ConfirmDialog, EmptyState, IconButton, Overlay, Skeleton, Toggle, usePresence } from './ui'
 import { useApp } from '../context/AppContext'
-import { vendor } from '../data/mock'
+import { logout } from '../api/auth'
+import { useOrders } from '../api/orders'
+import { useMe, useRestaurant, useVendor } from '../api/restaurant'
+import { useAuthed } from '../lib/session'
 import { cx } from '../lib/format'
 
 const navGroups = [
@@ -28,22 +31,22 @@ const navGroups = [
     items: [
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { to: '/orders', label: 'Orders', icon: ReceiptText, badge: true },
-      { to: '/menu', label: 'Menu', icon: UtensilsCrossed },
+      { to: '/menu', label: 'Menu & Categories', icon: UtensilsCrossed },
     ],
   },
   {
     label: 'Business',
     items: [
-      { to: '/earnings', label: 'Earnings', icon: Wallet },
+      { to: '/earnings', label: 'Earnings & Payouts', icon: Wallet },
       { to: '/analytics', label: 'Analytics', icon: ChartSpline },
-      { to: '/reviews', label: 'Reviews', icon: Star },
+      { to: '/reviews', label: 'Customer Reviews', icon: Star },
       { to: '/promotions', label: 'Promotions', icon: Megaphone },
     ],
   },
   {
     label: 'Store',
     items: [
-      { to: '/hours', label: 'Hours & delivery', icon: CalendarClock },
+      { to: '/hours', label: 'Operating Hours', icon: CalendarClock },
       { to: '/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -54,10 +57,11 @@ function StoreStatus() {
   return (
     <div className="flex items-center gap-3 rounded-xl border border-transparent bg-white p-3 shadow-card">
       <div className="min-w-0 flex-1 leading-tight">
-        <p className="text-[13px] font-medium">{storeOpen ? 'Store open' : 'Store closed'}</p>
+        <p className="text-[13px] font-semibold">{storeOpen ? 'Store is Open' : 'Store is Closed'}</p>
         <p className="text-xs text-muted">{storeOpen ? 'Accepting orders' : 'Paused for customers'}</p>
       </div>
       <Toggle
+        tone="brand"
         label="Accept orders"
         checked={storeOpen}
         onChange={(v) => {
@@ -70,6 +74,7 @@ function StoreStatus() {
 }
 
 function UserMenu({ onNavigate, onLogout }: { onNavigate?: () => void; onLogout: () => void }) {
+  const vendor = useVendor()
   const [open, setOpen] = useState(false)
   const mounted = usePresence(open, 120)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -171,24 +176,26 @@ function UserMenu({ onNavigate, onLogout }: { onNavigate?: () => void; onLogout:
 }
 
 function Sidebar({ onNavigate, onLogout }: { onNavigate?: () => void; onLogout: () => void }) {
-  const { orders } = useApp()
+  const { orders } = useOrders()
   const incoming = orders.filter((o) => o.status === 'incoming').length
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 shrink-0 items-center gap-2.5 px-5">
-        <BrandBadge size={30} />
+      <div className="flex h-[84px] shrink-0 items-center gap-2.5 px-6">
+        <BrandBadge size={36} />
         <div className="leading-tight">
-          <p className="text-sm font-semibold">OYO Food</p>
-          <p className="text-xs text-muted">Vendor portal</p>
+          <p className="font-display text-[15px] font-bold tracking-tight">
+            OYO <span className="text-brand">FOOD</span>
+          </p>
+          <p className="mt-0.5 text-[10px] font-semibold tracking-[0.12em] text-brand-700">VENDOR PORTAL</p>
         </div>
       </div>
 
-      <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 pb-4">
+      <nav aria-label="Main" className="flex-1 overflow-y-auto overscroll-contain px-3 pb-4 [scrollbar-width:thin]">
         {navGroups.map((group) => (
-          <div key={group.label} className="mt-4 first:mt-1">
-            <p className="mb-1 px-2.5 text-[11px] font-medium uppercase tracking-wider text-muted">{group.label}</p>
-            <ul className="space-y-0.5">
+          <div key={group.label} className="mt-6 first:mt-1">
+            <p className="mb-1.5 px-1 text-[11px] font-medium uppercase tracking-[0.08em] text-gray-600">{group.label}</p>
+            <ul className="space-y-1">
               {group.items.map(({ to, label, icon: Icon, badge }) => (
                 <li key={to}>
                   <NavLink
@@ -196,19 +203,23 @@ function Sidebar({ onNavigate, onLogout }: { onNavigate?: () => void; onLogout: 
                     onClick={onNavigate}
                     className={({ isActive }) =>
                       cx(
-                        'group flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors duration-150',
-                        isActive ? 'bg-hover text-ink' : 'text-muted hover:bg-hover/70 hover:text-ink',
+                        'group flex h-11 items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium transition-colors duration-150',
+                        isActive ? 'bg-brand font-semibold text-white shadow-[0_1px_2px_oklch(0_0_0/0.12)]' : 'text-gray-700 hover:bg-hover hover:text-ink',
                       )
                     }
                   >
                     {({ isActive }) => (
                       <>
-                        <Icon size={18} className={cx('shrink-0 transition-colors', isActive ? 'text-brand-700' : 'text-subtle group-hover:text-muted')} />
+                        <Icon size={19} className={cx('shrink-0 transition-colors', isActive ? 'text-white' : 'text-gray-600 group-hover:text-ink')} />
                         <span className="flex-1 truncate">{label}</span>
                         {badge && incoming > 0 && (
-                          <span className="min-w-5 rounded-full bg-brand px-1.5 text-center text-[11px] font-semibold leading-[18px] text-ink tabular-nums">
-                            {incoming}
-                            <span className="sr-only"> new</span>
+                          <span
+                            className={cx(
+                              'rounded-full px-2 text-[11px] font-semibold leading-5 tabular-nums',
+                              isActive ? 'bg-white/25 text-white' : 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100',
+                            )}
+                          >
+                            {incoming} New
                           </span>
                         )}
                       </>
@@ -221,7 +232,16 @@ function Sidebar({ onNavigate, onLogout }: { onNavigate?: () => void; onLogout: 
         ))}
       </nav>
 
-      <div className="shrink-0 space-y-2 border-t border-line bg-canvas/60 p-3">
+      <div className="shrink-0 space-y-3 px-3 pb-3">
+        <div className="border-t border-line pt-3">
+          <a
+            href="mailto:support@oyofood.ng"
+            className="group flex h-11 items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-gray-700 transition-colors duration-150 hover:bg-hover hover:text-ink"
+          >
+            <CircleHelp size={19} className="shrink-0 text-gray-600 group-hover:text-ink" />
+            Help &amp; Support
+          </a>
+        </div>
         <StoreStatus />
         <UserMenu onNavigate={onNavigate} onLogout={onLogout} />
       </div>
@@ -251,14 +271,50 @@ function PageSkeleton() {
 }
 
 export default function PortalLayout() {
-  const { authed, orders, logout } = useApp()
+  const authed = useAuthed()
+  const me = useMe()
+  const restaurant = useRestaurant()
+  const { orders } = useOrders()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [logoutOpen, setLogoutOpen] = useState(false)
   const loc = useLocation()
-  const nav = useNavigate()
   const incoming = orders.filter((o) => o.status === 'incoming').length
 
   if (!authed) return <Navigate to="/login" replace state={{ from: loc.pathname }} />
+
+  // Documents and bank details can wait, the rest of the sign-up can't.
+  if (restaurant.data && !restaurant.data.isCompleted && !restaurant.data.address) return <Navigate to="/signup" replace />
+
+  const failed = me.error ?? restaurant.error
+  if (!me.data || !restaurant.data) {
+    if (!failed) return <PageSkeleton />
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-canvas p-6">
+        <EmptyState
+          className="w-full max-w-md bg-white"
+          title="We couldn't open your restaurant"
+          description={failed.message}
+          action={
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => void logout()}>
+                Log out
+              </Button>
+              <Button
+                size="sm"
+                loading={me.isFetching || restaurant.isFetching}
+                onClick={() => {
+                  void me.refetch()
+                  void restaurant.refetch()
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          }
+        />
+      </main>
+    )
+  }
 
   const askLogout = () => {
     setDrawerOpen(false)
@@ -305,6 +361,16 @@ export default function PortalLayout() {
         </Overlay>
 
         <main id="main" tabIndex={-1} className="min-w-0 outline-none">
+          {!restaurant.data.isCompleted && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-line bg-brand-50 px-4 py-3 md:px-8" data-print-hide>
+              <p className="text-sm">
+                <span className="font-semibold">One step left before you can go live.</span> Add your documents and bank details.
+              </p>
+              <Link to="/signup/verify" className="inline-flex h-9 items-center rounded-lg bg-ink px-3.5 text-[13px] font-medium text-white hover:bg-ink/90">
+                Finish setup
+              </Link>
+            </div>
+          )}
           <Suspense fallback={<PageSkeleton />}>
             <Outlet />
           </Suspense>
@@ -314,8 +380,7 @@ export default function PortalLayout() {
           open={logoutOpen}
           onClose={() => setLogoutOpen(false)}
           onConfirm={() => {
-            logout()
-            nav('/login')
+            void logout()
           }}
           title="Log out of OYO Food?"
           description="You'll stop receiving order chimes on this device until you log in again."

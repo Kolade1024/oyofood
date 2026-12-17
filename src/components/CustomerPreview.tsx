@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react'
 import { BadgeCheck, BatteryFull, ChevronLeft, ChevronRight, Flame, Heart, House, MapPin, Plus, Search, Settings, Signal, Star, UtensilsCrossed, Wifi } from 'lucide-react'
 import { Overlay } from './ui'
 import { useApp } from '../context/AppContext'
-import { vendor } from '../data/mock'
+import { useVendor } from '../api/restaurant'
 import type { Meal } from '../data/mock'
 import { cx, naira } from '../lib/format'
 
 type Tab = 'overview' | 'menu' | 'reviews'
 
 /* Storefront values customers see. No backend field exists for these yet. */
-const storefront = { minOrder: 1500, deliveryTime: '20–30 mins', deliveryFee: 500, area: 'Bodija Ibadan' }
+const storefront = { minOrder: 1500, deliveryTime: '20–30 mins', deliveryFee: 500 }
 
 const priceOf = (m: Meal) => m.discountPrice ?? m.price
 
@@ -24,6 +24,7 @@ export function CustomerPreview({ open, meals, categories, onClose }: { open: bo
 
 function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: string[]; onClose: () => void }) {
   const { reviews } = useApp()
+  const vendor = useVendor()
   const [tab, setTab] = useState<Tab>('menu')
   const [query, setQuery] = useState('')
   const [liked, setLiked] = useState(false)
@@ -34,7 +35,7 @@ function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: str
   const available = useMemo(() => meals.filter((m) => m.available), [meals])
   const q = query.trim().toLowerCase()
   const matches = q ? available.filter((m) => `${m.name} ${m.description}`.toLowerCase().includes(q)) : available
-  const popular = [...matches].sort((a, b) => b.soldThisWeek - a.soldThisWeek)
+  const popular = matches
   const shownPopular = showAll ? popular : popular.slice(0, 6)
 
   const add = (m: Meal) => setBasket((b) => ({ ...b, [m.id]: (b[m.id] ?? 0) + 1 }))
@@ -48,7 +49,7 @@ function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: str
       <div className="flex-1 overflow-y-auto overscroll-contain pb-28 [scrollbar-width:none]">
         {/* Hero */}
         <div className="relative h-[300px] shrink-0 overflow-hidden rounded-b-[28px]">
-          <img src="/images/hero.jpg" alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={vendor.cover ?? '/images/hero.jpg'} alt="" className="absolute inset-0 h-full w-full object-cover" />
           <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent" />
 
           <div aria-hidden className="absolute inset-x-0 top-0 flex h-11 items-center justify-between bg-white/35 px-8 text-[15px] font-semibold backdrop-blur-sm">
@@ -85,7 +86,7 @@ function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: str
             </h2>
             <span className="flex shrink-0 items-center gap-1 rounded-full border border-white/85 px-2.5 py-1 text-[13px] font-medium text-white">
               <MapPin size={14} />
-              {storefront.area}
+              {vendor.area}
             </span>
           </div>
         </div>
@@ -215,7 +216,7 @@ function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: str
             <p className="text-gray-700">{vendor.bio}</p>
             <div className="rounded-2xl border border-line bg-white p-4">
               <p className="flex items-center gap-2">
-                <MapPin size={18} className="text-muted" /> {vendor.branch.replace(' - ', ', ')}
+                <MapPin size={18} className="text-muted" /> {vendor.address}
               </p>
               <p className="mt-2 flex items-center gap-2">
                 <Star size={18} className="fill-brand text-brand" /> 4.8 · 482 reviews

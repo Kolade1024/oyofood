@@ -288,6 +288,7 @@ export function SearchInput({
   onChange,
   placeholder = 'Search…',
   shortcut,
+  autoFocus,
   className,
 }: {
   value: string
@@ -295,6 +296,7 @@ export function SearchInput({
   placeholder?: string
   /** Focus with the “/” key. */
   shortcut?: boolean
+  autoFocus?: boolean
   className?: string
 }) {
   const ref = useRef<HTMLInputElement>(null)
@@ -316,6 +318,7 @@ export function SearchInput({
       <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle" />
       <input
         ref={ref}
+        autoFocus={autoFocus}
         type="search"
         aria-label={placeholder}
         value={value}
@@ -357,11 +360,13 @@ export function Toggle({
   onChange,
   label,
   disabled,
+  tone = 'ink',
 }: {
   checked: boolean
   onChange: (v: boolean) => void
   label?: string
   disabled?: boolean
+  tone?: 'ink' | 'brand'
 }) {
   return (
     <button
@@ -374,7 +379,7 @@ export function Toggle({
       className={cx(
         'group relative inline-flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ease-snappy',
         'disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'bg-ink' : 'bg-gray-300 hover:bg-[#c3c7ce]',
+        checked ? (tone === 'brand' ? 'bg-brand' : 'bg-ink') : 'bg-gray-300 hover:bg-[#c3c7ce]',
       )}
     >
       <span

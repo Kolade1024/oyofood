@@ -5,26 +5,24 @@ import {
   Button,
   Card,
   CardHeader,
+  EmptyState,
   Field,
   IconButton,
   Input,
   Modal,
   PageBody,
   PageHeader,
+  Skeleton,
   Toggle,
   usePresence,
 } from '../../components/ui'
 import { DatePicker, TimePicker } from '../../components/DateTimePickers'
 import { Select } from '../../components/Select'
 import { useApp } from '../../context/AppContext'
+import { useHours, useSaveHours, useVendor } from '../../api/restaurant'
+import type { DayHours } from '../../api/restaurant'
 import { weekDays } from '../../data/mock'
 import { cx } from '../../lib/format'
-
-const branches = [
-  { name: 'Bukka Hut - Bodija Main Branch', address: 'Plot 4, Oshuntokun Avenue, Old Bodija, Ibadan', outlet: '#01' },
-  { name: 'Bukka Hut - Ring Road', address: '12 Ring Road, Challenge, Ibadan', outlet: '#02' },
-  { name: 'Bukka Hut - UI Gate', address: 'Opp. UI Main Gate, Agbowo, Ibadan', outlet: '#03' },
-]
 
 const hoursBetween = (open: string, close: string) => {
   const [oh, om] = open.split(':').map(Number)
@@ -37,10 +35,35 @@ const hoursBetween = (open: string, close: string) => {
 const defaultExtras = { radius: 8.5, pickup: true, buffer: '15-20' }
 
 export default function OperatingHours() {
-  const { schedule, setSchedule, storeOpen, notify } = useApp()
+  const hours = useHours()
+  if (hours.data) return <HoursForm schedule={hours.data} />
+  return (
+    <>
+      <PageHeader title="Hours & delivery" />
+      <PageBody>
+        {hours.error ? (
+          <EmptyState
+            title="Your hours couldn't load"
+            description={hours.error.message}
+            action={
+              <Button variant="secondary" size="sm" loading={hours.isFetching} onClick={() => void hours.refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        ) : (
+          <Skeleton className="h-96 rounded-xl" />
+        )}
+      </PageBody>
+    </>
+  )
+}
+
+function HoursForm({ schedule }: { schedule: DayHours[] }) {
+  const { storeOpen, notify } = useApp()
+  const vendor = useVendor()
+  const saveHours = useSaveHours()
   const [draft, setDraft] = useState(schedule)
-  const [branch, setBranch] = useState(0)
-  const [switchOpen, setSwitchOpen] = useState(false)
   const [radius, setRadius] = useState(defaultExtras.radius)
   const [pickup, setPickup] = useState(defaultExtras.pickup)
   const [buffer, setBuffer] = useState(defaultExtras.buffer)
@@ -59,9 +82,14 @@ export default function OperatingHours() {
   const update = (i: number, patch: Partial<(typeof draft)[number]>) => setDraft((d) => d.map((x, j) => (j === i ? { ...x, ...patch } : x)))
 
   const save = () => {
-    setSchedule(draft)
-    setSavedExtras({ radius, pickup, buffer })
-    notify('Operational changes saved')
+    if (saveHours.isPending) return
+    saveHours.mutate(draft, {
+      onSuccess: () => {
+        // Radius, pickup and prep buffer have no endpoint yet, so they only last for this visit.
+        setSavedExtras({ radius, pickup, buffer })
+        notify('Opening hours saved')
+      },
+    })
   }
   const discard = () => {
     setDraft(schedule)
@@ -79,7 +107,6 @@ export default function OperatingHours() {
   }, [dirty])
 
   const fmtDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-  const b = branches[branch]
   const closureInvalid = !!closure.from && !!closure.to && closure.to < closure.from
 
   return (
@@ -87,7 +114,7 @@ export default function OperatingHours() {
       <PageHeader
         title="Hours & delivery"
         actions={
-          <Button icon={<Check size={16} />} disabled={!dirty} onClick={save}>
+          <Button icon={<Check size={16} />} disabled={!dirty} loading={saveHours.isPending} onClick={save}>
             Save changes
           </Button>
         }
@@ -97,19 +124,14 @@ export default function OperatingHours() {
         <Card className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">
-              {b.name}
+              {vendor.brand}
               <Badge tone={storeOpen ? 'ok' : 'gray'}>
                 {storeOpen ? 'Open now' : 'Closed'}
               </Badge>
             </p>
-            <p className="mt-0.5 text-[13px] text-muted">
-              {b.address} · Outlet {b.outlet}
-            </p>
+            <p className="mt-0.5 text-[13px] text-muted">{vendor.address}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setSwitchOpen(true)}>
-              Switch outlet
-            </Button>
             <Button variant="ghost" size="sm" onClick={() => notify('Branch onboarding opens from the main OYO Food merchant team', 'info')}>
               Add branch
             </Button>
@@ -283,33 +305,6 @@ export default function OperatingHours() {
           </div>
         </div>
       )}
-
-      <Modal open={switchOpen} onClose={() => setSwitchOpen(false)} title="Switch outlet">
-        <div role="radiogroup" aria-label="Outlet" className="space-y-2">
-          {branches.map((br, i) => (
-            <button
-              key={br.name}
-              type="button"
-              role="radio"
-              aria-checked={branch === i}
-              onClick={() => {
-                setBranch(i)
-                setSwitchOpen(false)
-              }}
-              className={cx(
-                'flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors',
-                branch === i ? 'border-ink ring-1 ring-inset ring-ink' : 'border-line-strong hover:bg-canvas',
-              )}
-            >
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">{br.name}</p>
-                <p className="text-xs text-muted">{br.address}</p>
-              </div>
-              {branch === i && <Check size={16} className="shrink-0" />}
-            </button>
-          ))}
-        </div>
-      </Modal>
 
       <Modal
         open={closureOpen}

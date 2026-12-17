@@ -7,16 +7,16 @@ export function OrderStatusBadge({ order: o }: { order: Order }) {
     case 'incoming':
       return (
         <Badge tone="brand">
-          New · {o.minsAgo}m ago
+          New · {o.minsAgo < 60 ? `${o.minsAgo}m` : o.minsAgo < 1440 ? `${Math.floor(o.minsAgo / 60)}h` : `${Math.floor(o.minsAgo / 1440)}d`} ago
         </Badge>
       )
     case 'prep':
-      return <Badge tone="info">Preparing · {o.prepLeft}m left</Badge>
+      return <Badge tone="info">Preparing{o.prepLeft !== undefined && ` · ${o.prepLeft}m left`}</Badge>
     case 'ready':
-      return <Badge tone="ok">{o.rider ? 'Rider waiting' : 'Ready for pickup'}</Badge>
+      return <Badge tone="ok">Ready for pickup</Badge>
     case 'completed':
       return <Badge tone="gray">Completed</Badge>
     case 'cancelled':
-      return <Badge tone="bad">{o.paid === 'Rejected by vendor' ? 'Rejected' : 'Cancelled'}</Badge>
+      return <Badge tone="bad">Cancelled</Badge>
   }
 }

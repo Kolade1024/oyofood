@@ -38,7 +38,7 @@ export default function App() {
         <Route path="/check-email" element={<CheckEmail />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/reset-success" element={<ResetSuccess />} />
-        <Route path="/signup" element={<Navigate to="/signup/1" replace />} />
+        <Route path="/signup" element={<Navigate to="/signup/account" replace />} />
         <Route path="/signup/:step" element={<Signup />} />
 
         <Route element={<PortalLayout />}>

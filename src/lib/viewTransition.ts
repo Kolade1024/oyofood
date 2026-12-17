@@ -1,20 +1,23 @@
 import type { CSSProperties } from 'react'
-import { flushSync } from 'react-dom'
 
-type ViewTransitionDocument = Document & { startViewTransition?: (update: () => void) => unknown }
+type ViewTransitionDocument = Document & { startViewTransition?: (update: () => Promise<void>) => unknown }
 
 /**
- * Runs a state update inside a View Transition so list cards that carry `listCard()`
- * slide into their new place. Falls back to a plain update when unsupported or when
- * the user prefers reduced motion.
+ * Runs an update to loaded data inside a View Transition so list cards that carry
+ * `listCard()` slide into their new place. Falls back to a plain update when unsupported
+ * or when the user prefers reduced motion.
  */
 export function withViewTransition(update: () => void) {
   const doc = document as ViewTransitionDocument
-  if (!doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (!doc.startViewTransition || document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     update()
     return
   }
-  doc.startViewTransition(() => flushSync(update))
+  doc.startViewTransition(async () => {
+    update()
+    // TanStack Query tells React on the next tick; wait for that render before the snapshot.
+    await new Promise((r) => setTimeout(r, 32))
+  })
 }
 
 /** Style that names a card for view transitions. `id` must be unique on the page. */

@@ -1,5 +1,7 @@
-// Mock data for the OYO Food vendor portal.
-// Replace with real API calls once the backend exists.
+// Types shared by the portal, plus sample data for the screens the API does not cover yet:
+// dashboard charts, earnings, analytics, reviews and team. Live data comes from src/api.
+
+import type { PromotionInput } from '../api/promotions'
 
 export type OrderStatus = 'incoming' | 'prep' | 'ready' | 'completed' | 'cancelled'
 
@@ -11,226 +13,24 @@ export interface OrderItem {
 }
 
 export interface Order {
+  uuid: string
+  /** Short reference shown to people. */
   id: string
   customer: string
   phone: string
   address: string
   items: OrderItem[]
-  note?: string
-  method: 'Delivery' | 'Pickup'
-  paid: string
+  total: number
   status: OrderStatus
+  /** The API already has the order as Preparing, not only Accepted. */
+  cooking: boolean
+  createdAt: number
   placedAt: string
   minsAgo: number
-  distanceKm?: number
-  rider?: { name: string; phone: string }
+  /** Cook timer, only known on the device that accepted the order. */
   prepMins?: number
   prepLeft?: number
 }
-
-export const vendor = {
-  owner: 'Babatunde Adeleke',
-  role: 'General Manager',
-  brand: 'Bukka Hut Kitchen',
-  branch: 'Bukka Hut - Bodija Branch',
-  location: 'Ibadan North, Oyo State',
-  id: '#OYO-VND-4091',
-  email: 'babatunde@bukkahut.ng',
-  phone: '+234 801 234 5678',
-  bio: 'Authentic Nigerian buka delicacies cooked over natural woodfire. Renowned for party jollof rice, assorted amala abula with goat meat, and spicy grilled suya platters.',
-  bank: { name: 'Guaranty Trust Bank (GTBank)', nuban: '0124859302', accountName: 'BUKKA HUT KITCHEN NIG LTD' },
-}
-
-export const COMMISSION = 0.15
-export const PACKAGING_FEE = 300
-
-export const initialOrders: Order[] = [
-  {
-    id: 'OYO-9821',
-    customer: 'Folashade Alakija',
-    phone: '081 2234 5678',
-    address: 'Plot 12, Awolowo Avenue, Old Bodija, Ibadan',
-    items: [
-      { qty: 2, name: 'Special Smoky Jollof Rice', detail: 'Protein Choice: Spicy Peppered Quarter Chicken • Spice Level: Hot', price: 5600 },
-      { qty: 1, name: 'Extra Fried Ripe Plantain (Dodo Portion)', detail: '6 pieces • Crispy cut', price: 1000 },
-      { qty: 1, name: 'Chilled Maltina Can (330ml)', detail: 'Beverage • Extra Cold', price: 600 },
-    ],
-    note: 'Please pack pepper sauce separately in a small container. Do not pour on plantains.',
-    method: 'Delivery',
-    paid: 'Card / Bank Transfer',
-    status: 'incoming',
-    placedAt: '01:24 PM',
-    minsAgo: 1,
-    distanceKm: 3.4,
-  },
-  {
-    id: 'OYO-9822',
-    customer: 'Gbenga Adeniyi',
-    phone: '080 3345 1209',
-    address: 'Bodija Estate, Ibadan',
-    items: [
-      { qty: 3, name: 'Bukka Special Assorted Goat Meat Platter', price: 12000 },
-      { qty: 2, name: 'Cold Chapman Jug', price: 2500 },
-    ],
-    method: 'Delivery',
-    paid: 'Paid Online (Paystack)',
-    status: 'incoming',
-    placedAt: '01:22 PM',
-    minsAgo: 3,
-    distanceKm: 1.9,
-  },
-  {
-    id: 'OYO-9823',
-    customer: 'Aisha Bello',
-    phone: '090 5512 8890',
-    address: 'UI Second Gate, Ibadan',
-    items: [{ qty: 1, name: 'Amala with Gbegiri & Ewedu (Abula)', detail: 'Assorted meat', price: 3500 }],
-    method: 'Pickup',
-    paid: 'Paid Online (Paystack)',
-    status: 'incoming',
-    placedAt: '01:20 PM',
-    minsAgo: 5,
-  },
-  {
-    id: 'OYO-9824',
-    customer: 'Chinedu Okafor',
-    phone: '081 7788 1122',
-    address: 'Agodi GRA, Ibadan',
-    items: [
-      { qty: 2, name: 'Special Grilled Beef Suya (Quarter Cut)', price: 9000 },
-      { qty: 1, name: 'Zobo 500ml', price: 800 },
-    ],
-    method: 'Delivery',
-    paid: 'Card / Bank Transfer',
-    status: 'incoming',
-    placedAt: '01:18 PM',
-    minsAgo: 7,
-    distanceKm: 4.2,
-  },
-  {
-    id: 'OYO-9825',
-    customer: 'Yetunde Bakare',
-    phone: '070 1234 9876',
-    address: 'Samonda, Ibadan',
-    items: [{ qty: 1, name: 'Special Smoky Party Jollof Rice', price: 2800 }],
-    note: 'Extra pepper please',
-    method: 'Delivery',
-    paid: 'Paid Online (Paystack)',
-    status: 'incoming',
-    placedAt: '01:15 PM',
-    minsAgo: 10,
-    distanceKm: 2.7,
-  },
-  {
-    id: 'OYO-9818',
-    customer: 'Ibrahim Danladi',
-    phone: '080 9876 5432',
-    address: 'Secretariat, Ibadan',
-    items: [{ qty: 1, name: 'Amala with Goat Meat & Gbegiri', price: 4800 }],
-    method: 'Pickup',
-    paid: 'Paid Online (Paystack)',
-    status: 'prep',
-    placedAt: '01:02 PM',
-    minsAgo: 22,
-    prepMins: 20,
-    prepLeft: 8,
-  },
-  {
-    id: 'OYO-9819',
-    customer: 'Kemi Adewale',
-    phone: '081 2290 4411',
-    address: 'Old Bodija, Ibadan',
-    items: [{ qty: 2, name: 'Special Smoky Party Jollof Rice', price: 5600 }],
-    method: 'Delivery',
-    paid: 'Card / Bank Transfer',
-    status: 'prep',
-    placedAt: '01:05 PM',
-    minsAgo: 19,
-    prepMins: 20,
-    prepLeft: 11,
-  },
-  {
-    id: 'OYO-9820',
-    customer: 'Musa Abdullahi',
-    phone: '090 3321 7788',
-    address: 'UI, Ibadan',
-    items: [{ qty: 1, name: 'Spicy Beef Suya Platter', price: 3500 }],
-    method: 'Delivery',
-    paid: 'Paid Online (Paystack)',
-    status: 'prep',
-    placedAt: '01:08 PM',
-    minsAgo: 16,
-    prepMins: 15,
-    prepLeft: 4,
-  },
-  {
-    id: 'OYO-9815',
-    customer: 'Emeka Nwosu',
-    phone: '090 1122 3344',
-    address: 'Agodi GRA, Ibadan',
-    items: [
-      { qty: 3, name: 'Beef Suya', price: 9000 },
-      { qty: 2, name: 'Chilled Chapman', price: 2500 },
-    ],
-    method: 'Delivery',
-    paid: 'Card / Bank Transfer',
-    status: 'ready',
-    placedAt: '12:48 PM',
-    minsAgo: 36,
-    rider: { name: 'Kayode A.', phone: '08055443322' },
-  },
-  ...['OYO-9811', 'OYO-9812', 'OYO-9813'].map(
-    (id, i): Order => ({
-      id,
-      customer: ['Tola Ogunleye', 'Bisi Adams', 'Femi Olatunji'][i],
-      phone: '080 0000 000' + i,
-      address: 'Bodija, Ibadan',
-      items: [{ qty: 1, name: 'Special Smoky Party Jollof Rice', price: 2800 + i * 500 }],
-      method: i === 1 ? 'Pickup' : 'Delivery',
-      paid: 'Paid Online (Paystack)',
-      status: 'ready',
-      placedAt: '12:4' + i + ' PM',
-      minsAgo: 40 + i,
-      rider: i === 1 ? undefined : { name: ['Sule M.', '', 'Bayo T.'][i], phone: '0803000000' + i },
-    }),
-  ),
-  ...Array.from({ length: 6 }, (_, i): Order => ({
-    id: 'OYO-97' + (90 + i),
-    customer: ['Folashade Adeleke', 'Tunde Oladipo', 'Grace Eze', 'Segun Ajayi', 'Halima Yusuf', 'Dayo Coker'][i],
-    phone: '080 1111 22' + (10 + i),
-    address: 'Ibadan',
-    items: [{ qty: 1 + (i % 2), name: ['Party Jollof Combo', 'Amala Abula Meal', 'Suya Platter'][i % 3], price: 4200 + i * 700 }],
-    method: i % 3 === 0 ? 'Pickup' : 'Delivery',
-    paid: 'Paid Online (Paystack)',
-    status: 'completed',
-    placedAt: '11:' + (10 + i * 7) + ' AM',
-    minsAgo: 120 + i * 10,
-  })),
-  {
-    id: 'OYO-9788',
-    customer: 'Peter Obi-Nnaji',
-    phone: '081 4545 9090',
-    address: 'Mokola, Ibadan',
-    items: [{ qty: 1, name: 'Special Grilled Beef Suya (Quarter Cut)', price: 4500 }],
-    method: 'Delivery',
-    paid: 'Refunded',
-    status: 'cancelled',
-    placedAt: '10:40 AM',
-    minsAgo: 160,
-  },
-  {
-    id: 'OYO-9784',
-    customer: 'Ngozi Umeh',
-    phone: '080 7878 1212',
-    address: 'Dugbe, Ibadan',
-    items: [{ qty: 2, name: 'Amala Abula Meal', price: 7000 }],
-    method: 'Delivery',
-    paid: 'Refunded',
-    status: 'cancelled',
-    placedAt: '10:12 AM',
-    minsAgo: 190,
-  },
-]
 
 export interface Meal {
   id: string
@@ -239,55 +39,15 @@ export interface Meal {
   price: number
   discountPrice?: number
   category: string
+  categoryId: string
+  prepMins: number
   prepTime: string
   options: string
-  soldThisWeek: number
+  addOns: { id?: string; name: string; price: number; on: boolean }[]
+  addOnGroupId?: string
   available: boolean
   image: string
-  lowStock?: boolean
 }
-
-export const categories = ['Rice & Pastas', 'Swallow & Native Soups', 'Grills & Suya', 'Sides & Beverages']
-
-export const initialMeals: Meal[] = [
-  {
-    id: 'm1',
-    name: 'Special Smoky Party Jollof Rice',
-    description: 'Classic firewood-infused Nigerian party jollof rice served with seasoned sweet fried plantain and coleslaw.',
-    price: 2800,
-    category: 'Rice & Pastas',
-    prepTime: '15-20 mins',
-    options: '4 Protein Options',
-    soldThisWeek: 182,
-    available: true,
-    image: '/images/meal1.jpg',
-  },
-  {
-    id: 'm2',
-    name: 'Amala with Gbegiri & Ewedu (Abula)',
-    description: 'Smooth fluffy black yam flour swallow paired with traditional golden gbegiri bean broth, ewedu and buka stew.',
-    price: 3500,
-    category: 'Swallow & Native Soups',
-    prepTime: '15 mins',
-    options: 'Assorted Meat / Goat',
-    soldThisWeek: 94,
-    available: true,
-    image: '/images/meal2.jpg',
-  },
-  {
-    id: 'm3',
-    name: 'Special Grilled Beef Suya (Quarter Cut)',
-    description: 'Tender grilled boneless beef strips infused with signature roasted kuli-kuli yaji spices and fresh onions.',
-    price: 4500,
-    category: 'Grills & Suya',
-    prepTime: '20 mins',
-    options: 'Mild / Hot',
-    soldThisWeek: 61,
-    available: false,
-    image: '/images/meal3.jpg',
-    lowStock: true,
-  },
-]
 
 export const addOns = [
   { name: 'Extra Pepper Sauce Cup', price: 300 },
@@ -426,119 +186,41 @@ export interface Promotion {
   name: string
   code: string
   description: string
-  redeemed: number
   cap?: number
-  unit: string
   period: string
   eligible: string
-  footer: string
-  status: 'active' | 'scheduled' | 'expired' | 'draft'
-  bar: 'brand' | 'ok'
+  status: 'active' | 'scheduled' | 'expired'
+  /** False when paused or saved as a draft. */
+  on: boolean
+  /** As the API stores it, sent back whole when pausing or resuming. */
+  input: PromotionInput
 }
-
-export const initialPromotions: Promotion[] = [
-  {
-    id: 'p1',
-    name: 'Weekend Party Jollof Special',
-    code: 'JOLLOF15',
-    description: '15% discount on all Smoky Jollof rice combo platters with minimum order of ₦4,000.',
-    redeemed: 142,
-    cap: 200,
-    unit: 'orders',
-    period: '01 Nov - 15 Nov 2026 (3 days left)',
-    eligible: 'Eligible: Rice & Pastas Category',
-    footer: 'Generated ₦680k sales',
-    status: 'active',
-    bar: 'brand',
-  },
-  {
-    id: 'p2',
-    name: 'Free Delivery Above ₦8,000',
-    code: 'FREEDEL8K',
-    description: 'Zero rider delivery fee for large family or office orders anywhere within Bodija & UI.',
-    redeemed: 88,
-    unit: 'Orders',
-    period: 'Ongoing Month-long Special',
-    eligible: 'Avg Order Size: ₦11,400 (High cart value)',
-    footer: 'Generated ₦962k sales',
-    status: 'active',
-    bar: 'ok',
-  },
-  {
-    id: 'p3',
-    name: 'Complimentary Chilled Zobo',
-    code: 'FREEZOBO',
-    description: 'Receive 1× 500ml ice-chilled organic Zobo drink with any Amala Abula Feast order.',
-    redeemed: 118,
-    cap: 140,
-    unit: 'Bottles',
-    period: 'Ends 18 Nov 2026',
-    eligible: 'Dish: Amala with Gbegiri & Ewedu',
-    footer: '4.9 Star Rating Score',
-    status: 'active',
-    bar: 'brand',
-  },
-  {
-    id: 'p4',
-    name: 'December Suya Feast',
-    code: 'SUYA20',
-    description: '20% off all Grills & Suya orders above ₦3,500.',
-    redeemed: 0,
-    cap: 150,
-    unit: 'orders',
-    period: '01 Dec - 31 Dec 2026',
-    eligible: 'Eligible: Grills & Suya',
-    footer: 'Starts in 7 days',
-    status: 'scheduled',
-    bar: 'brand',
-  },
-  ...Array.from({ length: 8 }, (_, i): Promotion => ({
-    id: 'px' + i,
-    name: ['Independence Day Jollof', 'Back to School Combo', 'Rainy Day Amala', 'Office Lunch Deal', 'Sallah Special', 'Mid-Year Suya', 'Workers Day Treat', 'Easter Feast'][i],
-    code: ['OCT1', 'SCHOOL10', 'RAINY', 'LUNCH500', 'SALLAH', 'MIDSUYA', 'MAY1', 'EASTER'][i],
-    description: 'Concluded campaign.',
-    redeemed: 60 + i * 13,
-    unit: 'orders',
-    period: 'Concluded',
-    eligible: 'Entire Store Menu',
-    footer: 'Generated ₦' + (210 + i * 35) + 'k sales',
-    status: 'expired',
-    bar: 'brand',
-  })),
-]
 
 export const weekDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
-export const initialSchedule = [
-  { open: '08:00', close: '22:00', enabled: true },
-  { open: '08:00', close: '22:00', enabled: true },
-  { open: '08:00', close: '22:00', enabled: true },
-  { open: '08:00', close: '22:00', enabled: true },
-  { open: '08:00', close: '23:30', enabled: true },
-  { open: '09:00', close: '23:30', enabled: true },
-  { open: '10:00', close: '21:00', enabled: true },
+/** Names as the API spells them. */
+export const nigerianStates = [
+  'Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno', 'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu',
+  { value: 'FCT', label: 'FCT Abuja' },
+  'Gombe', 'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos', 'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo',
+  'Plateau', 'Rivers', 'Sokoto', 'Taraba', 'Yobe', 'Zamfara',
 ]
 
-export const nigerianStates: Record<string, string[]> = {
-  Oyo: ['Ibadan North', 'Ibadan North-East', 'Ibadan North-West', 'Ibadan South-East', 'Ibadan South-West', 'Akinyele', 'Egbeda', 'Ido', 'Lagelu', 'Oluyole', 'Ogbomosho North', 'Oyo East'],
-  Lagos: ['Ikeja', 'Eti-Osa', 'Lagos Island', 'Lagos Mainland', 'Surulere', 'Alimosho', 'Kosofe', 'Ikorodu'],
-  'FCT Abuja': ['Abuja Municipal', 'Bwari', 'Gwagwalada', 'Kuje', 'Kwali', 'Abaji'],
-  Ogun: ['Abeokuta North', 'Abeokuta South', 'Ijebu Ode', 'Sagamu', 'Ado-Odo/Ota'],
-  Osun: ['Osogbo', 'Ife Central', 'Ilesa East', 'Ede North'],
-}
-
-export const banks = [
-  'Guaranty Trust Bank (GTBank)',
-  'Access Bank',
-  'First Bank of Nigeria',
-  'United Bank for Africa (UBA)',
-  'Zenith Bank',
-  'Wema Bank',
-  'Opay',
-  'Moniepoint MFB',
-  'Kuda Bank',
+/** The API only accepts these values. */
+export const restaurantTypes = [
+  { value: 'FastFood', label: 'Fast food' },
+  { value: 'CasualDining', label: 'Casual dining' },
+  { value: 'FineDining', label: 'Fine dining' },
+  { value: 'Buffet', label: 'Buffet' },
+  { value: 'Cafe', label: 'Cafe' },
+  { value: 'Bakery', label: 'Bakery' },
+  { value: 'FoodTruck', label: 'Food truck' },
+  { value: 'Takeaway', label: 'Takeaway' },
+  { value: 'Bistro', label: 'Bistro' },
+  { value: 'BarAndGrill', label: 'Bar and grill' },
+  { value: 'Steakhouse', label: 'Steakhouse' },
+  { value: 'FamilyRestaurant', label: 'Family restaurant' },
+  { value: 'SeafoodRestaurant', label: 'Seafood restaurant' },
 ]
 
-export const restaurantTypes = ['Restaurant', 'Buka / Local Kitchen', 'Fast Food', 'Cafe & Bakery', 'Grill & Suya Spot', 'Cloud / Home Kitchen']
-
-export const orderTotal = (o: Order) => o.items.reduce((s, i) => s + i.price, 0)
+export const cuisines = ['Nigerian', 'Italian', 'Chinese', 'Indian', 'Mexican', 'Japanese', 'Mediterranean', 'American', 'Thai', 'French']
