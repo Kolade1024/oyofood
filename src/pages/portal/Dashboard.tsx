@@ -118,7 +118,6 @@ export default function Dashboard() {
               onClick={() => nav('/orders')}
             >
               <Bell size={18} />
-              {incoming.length > 0 && <span aria-hidden className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-brand ring-2 ring-white" />}
             </button>
             <Button variant="secondary" icon={<Download size={16} />} onClick={exportReport}>
               Export report
