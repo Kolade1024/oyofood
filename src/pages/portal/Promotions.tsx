@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Percent, Plus, TriangleAlert } from 'lucide-react'
-import { Badge, Button, EmptyState, Field, Input, PageBody, PageHeader, Sheet, Skeleton, StatCard, Tabs } from '../../components/ui'
+import { Badge, Button, ConfirmDialog, EmptyState, Field, Input, PageBody, PageHeader, Sheet, Skeleton, StatCard, Tabs, useLatchedValue } from '../../components/ui'
 import { DatePicker } from '../../components/DateTimePickers'
 import { Select } from '../../components/Select'
 import { useApp } from '../../context/AppContext'
 import { useCategories } from '../../api/menu'
-import { useCreatePromotion, usePromotions, useTogglePromotion } from '../../api/promotions'
+import { useCreatePromotion, useDeletePromotion, usePromotions, useTogglePromotion } from '../../api/promotions'
 import type { Promotion } from '../../data/mock'
 import { cx } from '../../lib/format'
 import { listCard } from '../../lib/viewTransition'
@@ -30,6 +30,9 @@ export default function Promotions() {
   const { data: categories = [] } = useCategories()
   const create = useCreatePromotion()
   const toggle = useTogglePromotion()
+  const remove = useDeletePromotion()
+  const [deleting, setDeleting] = useState<Promotion>()
+  const shown = useLatchedValue(deleting)
   const [tab, setTab] = useState<Tab>('active')
   const [form, setForm] = useState(emptyForm)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -128,7 +131,7 @@ export default function Promotions() {
             ))}
           </div>
         ) : error ? (
-          <EmptyState icon={<Percent size={18} />} title="Promotions couldn't load" description={error.message} />
+          <EmptyState icon={<Percent size={18} />} title="Promotions couldn't load" description={/error while compiling/i.test(error.message) ? "The server can't list promotions yet. It needs a fix in the API." : error.message} />
         ) : list.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {list.map((p) => (
@@ -136,6 +139,8 @@ export default function Promotions() {
                 key={p.id}
                 promo={p}
                 busy={toggle.isPending && toggle.variables.id === p.id}
+                deleting={remove.isPending && remove.variables === p.id}
+                onDelete={() => setDeleting(p)}
                 onToggle={() =>
                   toggle.mutate(p, {
                     onSuccess: (next) => notify(!next.on ? `${p.code} paused` : `${p.code} is ${next.status === 'active' ? 'live' : 'scheduled'}`, next.on ? 'ok' : 'info'),
@@ -159,6 +164,19 @@ export default function Promotions() {
           />
         )}
       </PageBody>
+
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(undefined)}
+        title={`Delete ${shown?.code}?`}
+        description={shown?.status === 'active' ? 'Customers can no longer use this code. To stop it for a while, pause it instead.' : "This can't be undone."}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          const p = deleting!
+          setDeleting(undefined)
+          remove.mutate(p.id, { onSuccess: () => notify(`${p.code} deleted`) })
+        }}
+      />
 
       <Sheet
         open={formOpen}
@@ -248,7 +266,7 @@ export default function Promotions() {
   )
 }
 
-function PromoCard({ promo: p, busy, onToggle }: { promo: Promotion; busy: boolean; onToggle: () => void }) {
+function PromoCard({ promo: p, busy, deleting, onToggle, onDelete }: { promo: Promotion; busy: boolean; deleting: boolean; onToggle: () => void; onDelete: () => void }) {
   return (
     <div
       style={listCard(p.id)}
@@ -279,13 +297,16 @@ function PromoCard({ promo: p, busy, onToggle }: { promo: Promotion; busy: boole
           {p.eligible}
         </p>
       </div>
-      {p.status !== 'expired' && (
-        <div className="mt-auto flex justify-end border-t border-line pt-3">
-          <Button variant="ghost" size="sm" className="-mr-2" loading={busy} onClick={onToggle}>
+      <div className="mt-auto flex justify-between border-t border-line pt-3">
+        <Button variant="ghost" size="sm" className="-ml-2 text-bad-fg" aria-label={`Delete ${p.code}`} loading={deleting} disabled={busy} onClick={onDelete}>
+          Delete
+        </Button>
+        {p.status !== 'expired' && (
+          <Button variant="ghost" size="sm" className="-mr-2" loading={busy} disabled={deleting} onClick={onToggle}>
             {p.on ? 'Pause' : 'Resume'}
           </Button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   )
 }

@@ -85,3 +85,12 @@ export function useTogglePromotion() {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   })
 }
+
+export function useDeletePromotion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api(`/restaurants/promotions/${id}`, { method: 'DELETE' }),
+    onSuccess: (_, id) => withViewTransition(() => qc.setQueryData<Promotion[]>(key, (ps) => ps?.filter((p) => p.id !== id))),
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  })
+}

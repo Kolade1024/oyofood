@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { FileBadge, IdCard, Utensils } from 'lucide-react'
-import { useDocument, useRestaurant, useUpdateAddress, useUpdateProfile, useUpdateSocial, useVendor } from '../../api/restaurant'
+import { useDocument, useMe, useRestaurant, useUpdateMe, useUpdateAddress, useUpdateProfile, useUpdateSocial, useVendor } from '../../api/restaurant'
 import type { DocumentType } from '../../api/restaurant'
 import { LocationPicker } from '../../components/LocationPicker'
 import { Select } from '../../components/Select'
@@ -35,6 +35,9 @@ export function ProfileSettings() {
     <>
       <Section title="Restaurant profile" description="Shown to customers on your store page and used for account notices.">
         <DetailsCard />
+      </Section>
+      <Section title="Your details" description="Used to contact you. Customers don't see them.">
+        <OwnerCard />
       </Section>
       <Section title="Address" description="Riders collect orders from here.">
         <AddressCard />
@@ -141,12 +144,6 @@ function DetailsCard() {
           <Field label="Main cuisine">
             <Input value={vendor.cuisine} disabled />
           </Field>
-          <Field label="Owner name">
-            <Input value={vendor.owner} disabled />
-          </Field>
-          <Field label="Email">
-            <Input type="email" value={vendor.email} disabled />
-          </Field>
           <Field label="Type">
             <Select placeholder="Choose type" value={v.type} options={restaurantTypes} onChange={(type) => setV({ ...v, type })} />
           </Field>
@@ -157,13 +154,68 @@ function DetailsCard() {
         <Field label="Description">
           <Textarea rows={3} maxLength={500} value={v.bio} onChange={(e) => setV({ ...v, bio: e.target.value })} />
         </Field>
-        <p className="text-[13px] text-muted">To change your restaurant name, cuisine, owner name or email, contact support@oyofood.ng.</p>
+        <p className="text-[13px] text-muted">To change your restaurant name or cuisine, contact support@oyofood.ng.</p>
       </div>
       <CardFooter>
         <Button loading={update.isPending} disabled={phoneInvalid} onClick={save}>
           Save changes
         </Button>
       </CardFooter>
+    </Card>
+  )
+}
+
+const nameOk = (s: string) => /^[\p{L}'.-]+(\s+[\p{L}'.-]+)*$/u.test(s.trim())
+
+function OwnerCard() {
+  const { notify } = useApp()
+  const me = useMe().data
+  const update = useUpdateMe()
+  const [v, setV] = useState({ firstName: me?.firstName ?? '', lastName: me?.lastName ?? '', phone: me?.phoneNumber ?? '', gender: me?.gender ?? '' })
+  const [tried, setTried] = useState(false)
+  const errors = {
+    firstName: nameOk(v.firstName) ? undefined : 'Enter your first name, letters only',
+    lastName: nameOk(v.lastName) ? undefined : 'Enter your last name, letters only',
+    phone: /^\+234\d{10}$/.test(toPhone(v.phone)) ? undefined : 'Enter a valid Nigerian phone number',
+    gender: v.gender ? undefined : 'Choose one',
+  }
+  const show = (k: keyof typeof errors) => (tried ? errors[k] : undefined)
+
+  return (
+    <Card>
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          const wrong = Object.values(errors).some(Boolean)
+          setTried(wrong)
+          if (wrong || update.isPending) return
+          update.mutate({ firstName: v.firstName.trim(), lastName: v.lastName.trim(), phoneNumber: toPhone(v.phone), gender: v.gender }, { onSuccess: () => notify('Your details are saved') })
+        }}
+      >
+        <div className="grid gap-4 p-5 sm:grid-cols-2">
+          <Field label="First name" error={show('firstName')}>
+            <Input autoComplete="given-name" value={v.firstName} invalid={!!show('firstName')} onChange={(e) => setV({ ...v, firstName: e.target.value })} />
+          </Field>
+          <Field label="Last name" error={show('lastName')}>
+            <Input autoComplete="family-name" value={v.lastName} invalid={!!show('lastName')} onChange={(e) => setV({ ...v, lastName: e.target.value })} />
+          </Field>
+          <Field label="Your phone" error={show('phone')}>
+            <Input type="tel" autoComplete="tel" value={v.phone} invalid={!!show('phone')} onChange={(e) => setV({ ...v, phone: e.target.value })} />
+          </Field>
+          <Field label="Gender" error={show('gender')}>
+            <Select placeholder="Choose one" value={v.gender} options={['Male', 'Female', 'Other']} onChange={(gender) => setV({ ...v, gender })} />
+          </Field>
+          <Field label="Email" className="sm:col-span-2" hint="To change your email, contact support@oyofood.ng.">
+            <Input type="email" value={me?.email ?? ''} disabled />
+          </Field>
+        </div>
+        <CardFooter>
+          <Button type="submit" loading={update.isPending}>
+            Save your details
+          </Button>
+        </CardFooter>
+      </form>
     </Card>
   )
 }

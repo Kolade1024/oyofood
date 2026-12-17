@@ -4,6 +4,11 @@ import { useAuthed } from '../lib/session'
 import { weekDays } from '../data/mock'
 
 interface UserDto {
+  firstName: string | null
+  lastName: string | null
+  gender: string | null
+  /** Profile picture */
+  url: string | null
   fullName: string
   email: string | null
   phoneNumber: string | null
@@ -85,6 +90,15 @@ export function useVendor() {
     area: [r?.address?.localGovernmentArea, r?.address?.state].filter(Boolean).join(', '),
     address: [r?.address?.addressLine, r?.address?.localGovernmentArea, r?.address?.state].filter(Boolean).join(', '),
   }
+}
+
+/** The API replaces all of these at once, so the picture is sent back as it was. */
+export function useUpdateMe() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { firstName: string; lastName: string; phoneNumber: string; gender: string }) => api('/users/me', { method: 'PUT', body: { ...v, url: qc.getQueryData<UserDto>(meKey)?.url ?? null } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: meKey }),
+  })
 }
 
 export function useUpdateProfile() {

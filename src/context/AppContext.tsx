@@ -3,8 +3,6 @@ import type { ReactNode } from 'react'
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../lib/api'
 import { useAuthed } from '../lib/session'
-import { initialReviews } from '../data/mock'
-import type { Review } from '../data/mock'
 
 export type Lang = 'en' | 'yo'
 
@@ -22,9 +20,6 @@ interface AppState {
   resetEmail: string
   setResetEmail: (e: string) => void
 
-  reviews: Review[]
-  replyToReview: (id: string, text: string) => void
-
   toasts: Toast[]
   notify: (message: string, tone?: Toast['tone']) => void
   dismiss: (id: number) => void
@@ -39,7 +34,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [storeOpen, setStoreOpen] = useState(true)
   const authed = useAuthed()
   const [resetEmail, setResetEmail] = useState('')
-  const [reviews, setReviews] = useState<Review[]>(initialReviews)
   const [toasts, setToasts] = useState<Toast[]>([])
 
   const notify = useCallback((message: string, tone: Toast['tone'] = 'ok') => {
@@ -82,14 +76,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setStoreOpen,
       resetEmail,
       setResetEmail,
-      reviews,
-      replyToReview: (id, text) =>
-        setReviews((rs) => rs.map((r) => (r.id === id ? { ...r, reply: { text, when: 'Just now' } } : r))),
       toasts,
       notify,
       dismiss,
     }),
-    [lang, storeOpen, resetEmail, reviews, toasts, notify, dismiss],
+    [lang, storeOpen, resetEmail, toasts, notify, dismiss],
   )
 
   return (

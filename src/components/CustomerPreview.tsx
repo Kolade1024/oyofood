@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { BadgeCheck, BatteryFull, ChevronLeft, ChevronRight, Flame, Heart, House, MapPin, Plus, Search, Settings, Signal, Star, UtensilsCrossed, Wifi } from 'lucide-react'
 import { Overlay } from './ui'
-import { useApp } from '../context/AppContext'
+import { useReviews } from '../api/reviews'
 import { useVendor } from '../api/restaurant'
 import type { Meal } from '../data/mock'
 import { cx, naira } from '../lib/format'
@@ -23,7 +23,8 @@ export function CustomerPreview({ open, meals, categories, onClose }: { open: bo
 }
 
 function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: string[]; onClose: () => void }) {
-  const { reviews } = useApp()
+  const { data: feedback } = useReviews()
+  const reviews = feedback?.reviews ?? []
   const vendor = useVendor()
   const [tab, setTab] = useState<Tab>('menu')
   const [query, setQuery] = useState('')
@@ -219,7 +220,7 @@ function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: str
                 <MapPin size={18} className="text-muted" /> {vendor.address}
               </p>
               <p className="mt-2 flex items-center gap-2">
-                <Star size={18} className="fill-brand text-brand" /> 4.8 · 482 reviews
+                <Star size={18} className="fill-brand text-brand" /> {feedback?.average ? `${feedback.average.toFixed(1)} · ${feedback.total} ${feedback.total === 1 ? 'rating' : 'ratings'}` : 'No ratings yet'}
               </p>
             </div>
           </div>
@@ -231,13 +232,16 @@ function Screen({ meals, categories, onClose }: { meals: Meal[]; categories: str
               <li key={r.id} className="rounded-2xl border border-line bg-white p-4">
                 <p className="flex items-center justify-between text-[15px] font-medium">
                   {r.name}
-                  <span className="flex items-center gap-1 text-[14px] tabular-nums">
-                    <Star size={15} className="fill-brand text-brand" /> {r.rating}
-                  </span>
+                  {r.rating !== undefined && (
+                    <span className="flex items-center gap-1 text-[14px] tabular-nums">
+                      <Star size={15} className="fill-brand text-brand" /> {r.rating}
+                    </span>
+                  )}
                 </p>
                 <p className="mt-1 line-clamp-3 text-[14px] leading-5 text-gray-700">{r.text}</p>
               </li>
             ))}
+            {!reviews.length && <li className="py-6 text-center text-[15px] text-muted">No reviews yet</li>}
           </ul>
         )}
       </div>
